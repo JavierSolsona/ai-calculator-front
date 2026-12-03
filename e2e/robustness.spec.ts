@@ -25,12 +25,16 @@ test.describe('B3: unexpected 200 responses', () => {
     await page.goto('/')
 
     await expect(page.getByRole('alert')).toHaveText(/unexpected response/i)
-    await expect(page.getByRole('status')).toHaveCount(0)
+    await expect(page.getByRole('status')).not.toContainText('Connected')
   })
 
   test('HTML body with status 200 is reported as an unexpected response', async ({ page }) => {
     await page.route(HEALTH_URL, (route) =>
-      route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><div id="root"></div>' }),
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><div id="root"></div>',
+      }),
     )
     await page.goto('/')
 
@@ -41,7 +45,9 @@ test.describe('B3: unexpected 200 responses', () => {
 test.describe('B6: focus after keyboard Retry', () => {
   test('moves focus to the status card when the retry succeeds', async ({ page }) => {
     let backendUp = false
-    await page.route(HEALTH_URL, (route) => (backendUp ? fulfillOk(route) : route.abort('connectionrefused')))
+    await page.route(HEALTH_URL, (route) =>
+      backendUp ? fulfillOk(route) : route.abort('connectionrefused'),
+    )
     await page.goto('/')
     const retry = page.getByRole('button', { name: 'Retry' })
     await retry.focus()
@@ -49,7 +55,7 @@ test.describe('B6: focus after keyboard Retry', () => {
     backendUp = true
     await page.keyboard.press('Enter')
 
-    await expect(page.getByRole('status')).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Connected')
     await expect(page.getByRole('region', { name: 'Backend status' })).toBeFocused()
   })
 

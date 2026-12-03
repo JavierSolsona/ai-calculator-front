@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import HealthStatus from './HealthStatus'
 import { DEFAULT_TIMEOUT_MS } from '../api/client'
@@ -9,15 +9,18 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** The status region exists from the first render, so wait for its text rather than for the element. */
+async function expectStatusText(text: string | RegExp) {
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
+}
+
 describe('HealthStatus', () => {
   it('shows loading, then the connected service', async () => {
     stubFetch(() => Promise.resolve(jsonResponse(HEALTH_OK)))
     render(<HealthStatus />)
 
     expect(screen.getByText(/checking backend/i)).toBeInTheDocument()
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Connected to ai-calculator-back (API v1)',
-    )
+    await expectStatusText('Connected to ai-calculator-back (API v1)')
   })
 
   it('shows "backend unavailable" on network failure', async () => {
@@ -43,7 +46,7 @@ describe('HealthStatus', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /retry/i }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('ai-calculator-back')
+    await expectStatusText(/ai-calculator-back/)
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
@@ -64,7 +67,7 @@ describe('HealthStatus', () => {
     render(<HealthStatus />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/unexpected response/i)
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('B6: keyboard Retry keeps focus in the card, then on Retry if it fails again', async () => {
@@ -82,8 +85,40 @@ describe('HealthStatus', () => {
 
     fetchFn.mockResolvedValue(jsonResponse(HEALTH_OK))
     await user.keyboard('{Enter}')
-    await screen.findByRole('status')
+    await expectStatusText(/connected/i)
     expect(card).toHaveFocus()
     expect(document.body).not.toHaveFocus()
+  })
+
+  describe('screen reader announcements', () => {
+    it('the card is not a live region, so changes are not announced twice', async () => {
+      stubFetch(() => Promise.resolve(jsonResponse(HEALTH_OK)))
+      render(<HealthStatus />)
+      const card = screen.getByRole('region', { name: 'Backend status' })
+
+      await expectStatusText(/connected/i)
+      expect(card).not.toHaveAttribute('aria-live')
+      // No live region nested inside another one
+      expect(card.querySelectorAll('[aria-live], [role="status"], [role="alert"]')).toHaveLength(1)
+    })
+
+    it('keeps the same status element from loading to connected', async () => {
+      stubFetch(() => Promise.resolve(jsonResponse(HEALTH_OK)))
+      render(<HealthStatus />)
+      const statusWhileLoading = screen.getByRole('status')
+      expect(statusWhileLoading).toHaveTextContent(/checking backend/i)
+
+      await expectStatusText(/connected/i)
+      expect(screen.getByRole('status')).toBe(statusWhileLoading)
+    })
+
+    it('reports errors through a single alert and empties the status region', async () => {
+      stubFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+      render(<HealthStatus />)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/backend unavailable/i)
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    })
   })
 })

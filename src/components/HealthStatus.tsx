@@ -31,26 +31,26 @@ export default function HealthStatus() {
     health.retry()
   }
 
+  // Announcements: the `status` region is always rendered, so screen readers pick up its text
+  // changes (a live region inserted together with its content is often not announced). Errors
+  // use a separate `alert`, which is announced on insertion. The card itself is not live, to
+  // avoid announcing the same change twice.
   return (
-    <section
-      ref={cardRef}
-      className="health"
-      aria-labelledby="health-title"
-      aria-live="polite"
-      tabIndex={-1}
-    >
+    <section ref={cardRef} className="health" aria-labelledby="health-title" tabIndex={-1}>
       <h2 id="health-title" className="health__title">
         Backend status
       </h2>
-      {health.status === 'loading' && <p className="health__msg">Checking backend…</p>}
-      {health.status === 'ok' && (
-        <p className="health__msg health__msg--ok" role="status">
-          <span className="health__dot" aria-hidden="true" />
-          <span>
-            Connected to <strong>{health.data.service}</strong> (API v{health.data.version})
-          </span>
-        </p>
-      )}
+      <p className={`health__msg${health.status === 'ok' ? ' health__msg--ok' : ''}`} role="status">
+        {health.status === 'loading' && 'Checking backend…'}
+        {health.status === 'ok' && (
+          <>
+            <span className="health__dot" aria-hidden="true" />
+            <span>
+              Connected to <strong>{health.data.service}</strong> (API v{health.data.version})
+            </span>
+          </>
+        )}
+      </p>
       {health.status === 'error' && (
         <>
           <p className="health__msg health__msg--error" role="alert">
