@@ -56,7 +56,7 @@ test.describe('backend status (mocked backend)', () => {
     await page.route(HEALTH_URL, fulfillOk)
     await page.goto('/')
 
-    await expect(page.getByRole('status')).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Connected')
     expect(errors).toEqual([])
   })
 })

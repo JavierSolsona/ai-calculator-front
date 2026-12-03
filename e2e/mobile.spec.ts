@@ -22,7 +22,7 @@ test.describe('mobile layout', () => {
     await page.route(HEALTH_URL, fulfillOk)
     await page.goto('/')
     const card = page.locator('section.health')
-    await expect(page.getByRole('status')).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Connected')
 
     const viewport = page.viewportSize()!
     const box = (await card.boundingBox())!
