@@ -1,8 +1,21 @@
-const DEFAULT_API_BASE_URL = 'http://localhost:8000'
+/** Used only in development and tests, when `VITE_API_BASE_URL` is not set. */
+export const DEV_API_BASE_URL = 'http://localhost:8000'
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(
-  /\/+$/,
-  '',
+/**
+ * Works out the backend base URL (without a trailing slash). Outside development
+ * a missing value is an error, not a silent fallback to localhost. `vite build`
+ * also refuses to build without it (see vite.config.ts).
+ */
+export function resolveApiBaseUrl(configured: string | undefined, isDev: boolean): string {
+  const value = configured?.trim()
+  if (value) return value.replace(/\/+$/, '')
+  if (isDev) return DEV_API_BASE_URL
+  throw new Error('VITE_API_BASE_URL is not set. It is required for production builds.')
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(
+  import.meta.env.VITE_API_BASE_URL,
+  import.meta.env.DEV,
 )
 
 /** Requests that get no response within this time fail with `TimeoutError`. */
@@ -26,10 +39,16 @@ export class ApiError extends Error {
   }
 }
 
+export interface NetworkErrorOptions {
+  cause?: unknown
+  /** Overrides the default message (used by subclasses). */
+  message?: string
+}
+
 /** Thrown when no response arrives (backend down, or origin blocked by CORS). */
 export class NetworkError extends Error {
-  constructor(url: string, cause?: unknown) {
-    super(`Could not reach the backend at ${url}`, { cause })
+  constructor(url: string, { cause, message }: NetworkErrorOptions = {}) {
+    super(message ?? `Could not reach the backend at ${url}`, { cause })
     this.name = 'NetworkError'
   }
 }
@@ -38,9 +57,8 @@ export class NetworkError extends Error {
 export class TimeoutError extends NetworkError {
   readonly timeoutMs: number
 
-  constructor(url: string, timeoutMs: number) {
-    super(url)
-    this.message = `No response from ${url} within ${timeoutMs} ms`
+  constructor(url: string, timeoutMs: number, cause?: unknown) {
+    super(url, { cause, message: `No response from ${url} within ${timeoutMs} ms` })
     this.name = 'TimeoutError'
     this.timeoutMs = timeoutMs
   }
@@ -108,8 +126,8 @@ export async function getJson(
   }
 
   function mapFailure(err: unknown): unknown {
-    if (timedOut) return new TimeoutError(url, timeoutMs)
+    if (timedOut) return new TimeoutError(url, timeoutMs, err)
     if (isAbortError(err) || signal?.aborted) return err
-    return new NetworkError(url, err)
+    return new NetworkError(url, { cause: err })
   }
 }

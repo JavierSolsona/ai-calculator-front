@@ -20,7 +20,10 @@ export function parseHealthResponse(body: unknown): HealthResponse {
   }
   const { status, service, version } = body as Record<string, unknown>
   if (status !== 'ok') {
-    throw new InvalidResponseError(HEALTH_PATH, `status is ${JSON.stringify(status)}, expected "ok"`)
+    throw new InvalidResponseError(
+      HEALTH_PATH,
+      `status is ${JSON.stringify(status)}, expected "ok"`,
+    )
   }
   if (!isNonEmptyString(service) || !isNonEmptyString(version)) {
     throw new InvalidResponseError(HEALTH_PATH, 'service and version must be non-empty strings')

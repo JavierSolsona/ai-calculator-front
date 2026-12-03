@@ -4,14 +4,17 @@ import {
   API_BASE_URL,
   ApiError,
   DEFAULT_TIMEOUT_MS,
+  DEV_API_BASE_URL,
   InvalidResponseError,
   NetworkError,
+  resolveApiBaseUrl,
   TimeoutError,
 } from './client'
 import { HEALTH_OK, hangingFetch, htmlResponse, jsonResponse, stubFetch } from '../test/fetchMock'
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
 })
 
 describe('fetchHealth', () => {
@@ -27,10 +30,6 @@ describe('fetchHealth', () => {
     expect(init?.credentials).toBeUndefined()
   })
 
-  it('defaults to the local dev backend', () => {
-    expect(API_BASE_URL).toBe('http://localhost:8000')
-  })
-
   it('throws ApiError on non-2xx without parsing the HTML body', async () => {
     const res = htmlResponse(404)
     const jsonSpy = vi.spyOn(res, 'json')
@@ -43,9 +42,7 @@ describe('fetchHealth', () => {
   })
 
   it('throws ApiError on 405', async () => {
-    stubFetch(() =>
-      Promise.resolve(new Response(null, { status: 405, headers: { Allow: 'GET' } })),
-    )
+    stubFetch(() => Promise.resolve(new Response(null, { status: 405, headers: { Allow: 'GET' } })))
     await expect(fetchHealth()).rejects.toMatchObject({ name: 'ApiError', status: 405 })
   })
 
@@ -134,5 +131,57 @@ describe('response validation (B3)', () => {
 
   it('returns only the contract fields', () => {
     expect(parseHealthResponse({ ...HEALTH_OK, extra: true })).toEqual(HEALTH_OK)
+  })
+})
+
+// Independent of any local .env: the resolver is tested directly, and the module-level
+// value is checked with a stubbed env and a fresh import.
+describe('API base URL', () => {
+  it('defaults to the local dev backend in development', () => {
+    expect(resolveApiBaseUrl(undefined, true)).toBe(DEV_API_BASE_URL)
+    expect(resolveApiBaseUrl('  ', true)).toBe(DEV_API_BASE_URL)
+  })
+
+  it('uses the configured URL without trailing slashes', () => {
+    expect(resolveApiBaseUrl('https://api.example.com//', false)).toBe('https://api.example.com')
+    expect(resolveApiBaseUrl(' https://api.example.com ', true)).toBe('https://api.example.com')
+  })
+
+  it('refuses to fall back to localhost outside development', () => {
+    expect(() => resolveApiBaseUrl(undefined, false)).toThrow(/VITE_API_BASE_URL/)
+    expect(() => resolveApiBaseUrl('', false)).toThrow(/VITE_API_BASE_URL/)
+  })
+
+  it('reads VITE_API_BASE_URL when the module loads', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.com/')
+    vi.resetModules()
+    const client = await import('./client')
+    expect(client.API_BASE_URL).toBe('https://api.example.com')
+  })
+})
+
+describe('error details', () => {
+  it('NetworkError keeps the underlying cause', async () => {
+    const cause = new TypeError('Failed to fetch')
+    stubFetch(() => Promise.reject(cause))
+
+    const err = await fetchHealth().catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NetworkError)
+    expect((err as NetworkError).cause).toBe(cause)
+    expect((err as NetworkError).message).toBe(
+      `Could not reach the backend at ${API_BASE_URL}/api/health/`,
+    )
+  })
+
+  it('TimeoutError has its own message and keeps the abort as its cause', async () => {
+    vi.useFakeTimers()
+    stubFetch(hangingFetch)
+
+    const result = fetchHealth({ timeoutMs: 500 }).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(500)
+    const err = (await result) as TimeoutError
+
+    expect(err.message).toBe(`No response from ${API_BASE_URL}/api/health/ within 500 ms`)
+    expect(err.cause).toMatchObject({ name: 'AbortError' })
   })
 })
