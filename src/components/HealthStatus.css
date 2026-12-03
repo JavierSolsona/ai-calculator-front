@@ -1,0 +1,31 @@
+.health {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  max-width: 28rem;
+  margin: 0 auto;
+  text-align: left;
+}
+.health:focus { outline: none; }
+.health:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.health__title { font-size: 1rem; margin: 0 0 0.5rem; }
+.health__msg { margin: 0; display: flex; align-items: baseline; gap: 0.5rem; }
+.health__msg--ok { color: var(--ok); }
+.health__msg--error { color: var(--error); }
+.health__dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.health__retry {
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
