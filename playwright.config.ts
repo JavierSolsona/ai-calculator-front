@@ -1,12 +1,13 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Same address the Vite dev server binds (vite.config.ts), so no IPv6 -> IPv4 fallback is needed.
 const PORT = 5173
-const BASE_URL = `http://localhost:${PORT}`
+const BASE_URL = `http://127.0.0.1:${PORT}`
 
 /**
  * End-to-end tests. Starts the Vite dev server automatically.
- * - Default suite mocks the backend, so it runs without Django.
- * - `@live` tests hit the real backend; run with `pnpm test:e2e:live`.
+ * - `chromium` project (`pnpm test:e2e`): backend mocked, runs without Django.
+ * - `live` project (`pnpm test:e2e:live`): `*.live.spec.ts` against the real backend on :8000.
  */
 export default defineConfig({
   testDir: './e2e',
@@ -19,7 +20,18 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      testIgnore: /\.live\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'live',
+      testMatch: /\.live\.spec\.ts$/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
   webServer: {
     command: 'pnpm dev',
     url: BASE_URL,

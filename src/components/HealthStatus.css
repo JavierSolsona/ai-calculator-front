@@ -6,12 +6,29 @@
   margin: 0 auto;
   text-align: left;
 }
-.health:focus { outline: none; }
-.health:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-.health__title { font-size: 1rem; margin: 0 0 0.5rem; }
-.health__msg { margin: 0; display: flex; align-items: baseline; gap: 0.5rem; }
-.health__msg--ok { color: var(--ok); }
-.health__msg--error { color: var(--error); }
+.health:focus {
+  outline: none;
+}
+.health:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.health__title {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+.health__msg {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.health__msg--ok {
+  color: var(--ok);
+}
+.health__msg--error {
+  color: var(--error);
+}
 .health__dot {
   flex: none;
   width: 0.6rem;
