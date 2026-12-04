@@ -8,7 +8,9 @@ const fulfillOk = (route: Route) => route.fulfill({ json: HEALTH_OK })
 test.describe('B2: hung backend', () => {
   test('times out and offers Retry instead of loading forever', async ({ page }) => {
     await page.clock.install()
-    await page.route(HEALTH_URL, () => {}) // never answers
+    await page.route(HEALTH_URL, () => {
+      // Never answers: the request stays pending.
+    })
     await page.goto('/')
     await expect(page.getByText(/checking backend/i)).toBeVisible()
 
