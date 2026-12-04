@@ -20,14 +20,46 @@ pnpm dev               # http://localhost:5173 (allowed by backend CORS)
 | `pnpm build`         | Type-check and production build into `dist/`          |
 | `pnpm typecheck`     | Type-check only (`tsc -b`)                            |
 | `pnpm test`          | Unit tests once (Vitest + Testing Library)            |
-| `pnpm lint`          | ESLint (type-aware rules)                             |
+| `pnpm test:coverage` | Unit tests with v8 coverage (fails below 80%)         |
+| `pnpm lint`          | ESLint (strict type-aware rules + jsx-a11y)           |
+| `pnpm knip`          | Dead-code check: unused files, exports, dependencies  |
 | `pnpm format`        | Format with Prettier (`format:check` to verify only)  |
 | `pnpm test:e2e`      | Playwright end-to-end tests (backend mocked)          |
 | `pnpm test:e2e:live` | Playwright tests against the real backend on `:8000`  |
 | `pnpm test:e2e:ui`   | Playwright interactive UI mode (mocked-backend tests) |
 
-CI (`.github/workflows/ci.yml`) runs format check, type-check, lint, unit tests, build and the
-mocked e2e tests on every pull request.
+CI (`.github/workflows/ci.yml`) runs format check, type-check, lint, Knip, unit tests with
+coverage, build and the mocked e2e tests on every pull request.
+
+Lint uses the `strictTypeChecked` and `stylisticTypeChecked` presets of `typescript-eslint`, plus
+the `eslint-plugin-jsx-a11y` recommended rules for components (`src/**/*.tsx`). Every rule that is
+adjusted is explained in `eslint.config.js`. Coverage thresholds (80% lines, branches, functions
+and statements) live in `vite.config.ts`; the HTML report goes to `coverage/` (gitignored).
+
+## Git hooks and commit messages
+
+Hooks are managed by [husky](https://typicode.github.io/husky/) and install automatically on
+`pnpm install` (the `prepare` script). They live in `.husky/`:
+
+| Hook         | Runs                                                                               |
+| ------------ | ---------------------------------------------------------------------------------- |
+| `pre-commit` | `lint-staged`: ESLint `--fix` + Prettier on staged files (`lint-staged.config.js`) |
+| `commit-msg` | `commitlint`: the message must follow Conventional Commits                         |
+| `pre-push`   | `pnpm typecheck && pnpm test` (e2e tests are left to CI)                           |
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(optional-scope): description`, header up to 100 characters. Allowed types: `feat`, `fix`,
+`docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert` (same list as the
+backend). Examples:
+
+```text
+feat(api): add calculation endpoint client
+fix(a11y): avoid nested live regions
+docs: document the commit convention
+```
+
+In an emergency, `git commit --no-verify` (or `git push --no-verify`) skips the hooks. CI still
+runs the same checks, so a skipped problem is caught there.
 
 ## Configuration
 

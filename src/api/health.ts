@@ -1,6 +1,6 @@
 import { getJson, InvalidResponseError, type RequestOptions } from './client'
 
-export const HEALTH_PATH = '/api/health/'
+const HEALTH_PATH = '/api/health/'
 
 /** Response body of `GET /api/health/`. */
 export interface HealthResponse {

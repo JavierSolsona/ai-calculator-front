@@ -92,7 +92,8 @@ export async function getJson(
   // One controller aborts the request on either the caller's signal or the timeout.
   // A plain setTimeout (not AbortSignal.timeout) so fake clocks in tests can drive it.
   const controller = new AbortController()
-  let timedOut = false
+  // Typed as `boolean` so TypeScript doesn't narrow it to `false`: the timer callback sets it.
+  let timedOut = false as boolean
   const timer = setTimeout(() => {
     timedOut = true
     controller.abort()
