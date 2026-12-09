@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { isAbortError } from '../api/client'
 import { fetchHealth, type HealthResponse } from '../api/health'
 
-export type HealthState =
+type HealthState =
   | { status: 'loading' }
   | { status: 'ok'; data: HealthResponse }
   | { status: 'error'; error: unknown }

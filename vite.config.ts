@@ -28,6 +28,14 @@ export default defineConfig(({ command, mode }) => {
       environment: 'jsdom',
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['./src/test/setup.ts'],
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx', 'src/vite-env.d.ts'],
+        reporter: ['text', 'html'],
+        // Approved minimum. Add tests rather than lowering these.
+        thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
+      },
     },
   }
 })

@@ -8,6 +8,12 @@ const HEALTH_URL = '**/api/health/'
 const HEALTH_OK = { status: 'ok', service: 'ai-calculator-back', version: '1' }
 const fulfillOk = (route: Route) => route.fulfill({ json: HEALTH_OK })
 
+/** Fails the test with a clear message when Playwright returns no value (e.g. element hidden). */
+function present<T>(value: T | null, what: string): T {
+  if (value === null) throw new Error(`${what} is not available`)
+  return value
+}
+
 /** The page must not scroll sideways. */
 async function expectNoHorizontalOverflow(page: Page) {
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({
@@ -24,8 +30,8 @@ test.describe('mobile layout', () => {
     const card = page.locator('section.health')
     await expect(page.getByRole('status')).toContainText('Connected')
 
-    const viewport = page.viewportSize()!
-    const box = (await card.boundingBox())!
+    const viewport = present(page.viewportSize(), 'viewport size')
+    const box = present(await card.boundingBox(), 'status card box')
     expect(box.x).toBeGreaterThanOrEqual(8)
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width - 8)
     await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
@@ -41,8 +47,9 @@ test.describe('mobile layout', () => {
     // Regression: a flex container turned each text fragment into its own column,
     // which split "Connected to" and the service name across lines.
     const layout = await status.evaluate((el) => {
-      const strong = el.querySelector('strong')!
-      const leading = strong.previousSibling!
+      const strong = el.querySelector('strong')
+      const leading = strong?.previousSibling
+      if (!strong || !leading) throw new Error('status text is missing its <strong> service name')
       const range = document.createRange()
       range.selectNodeContents(leading)
       const lines = (rects: DOMRectList) => new Set([...rects].map((r) => Math.round(r.top))).size
@@ -65,7 +72,7 @@ test.describe('mobile layout', () => {
 
     const retry = page.getByRole('button', { name: 'Retry' })
     await expect(retry).toBeInViewport()
-    const box = (await retry.boundingBox())!
+    const box = present(await retry.boundingBox(), 'Retry button box')
     expect(box.height).toBeGreaterThanOrEqual(24) // WCAG 2.5.8 minimum target size
     expect(box.width).toBeGreaterThanOrEqual(24)
 
