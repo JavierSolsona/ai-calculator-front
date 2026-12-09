@@ -6,17 +6,9 @@ import type { KnipConfig } from 'knip'
 process.env.VITE_API_BASE_URL ??= 'https://api.example.invalid'
 
 const config: KnipConfig = {
-  // Most entries are also found by the vite, vitest, playwright, eslint, commitlint and
-  // lint-staged plugins; they are listed so the entry points stay explicit.
-  entry: [
-    'src/main.tsx',
-    'e2e/**/*.spec.ts',
-    'vite.config.ts',
-    'playwright.config.ts',
-    'eslint.config.js',
-    'commitlint.config.js',
-    'lint-staged.config.js',
-  ],
+  // src/main.tsx and the config files are found by the vite, vitest, playwright, eslint,
+  // commitlint and lint-staged plugins; only list what the plugins don't detect.
+  entry: ['e2e/**/*.spec.ts'],
   project: ['src/**/*.{ts,tsx}', 'e2e/**/*.ts'],
 }
 

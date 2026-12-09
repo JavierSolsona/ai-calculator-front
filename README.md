@@ -59,7 +59,9 @@ docs: document the commit convention
 ```
 
 In an emergency, `git commit --no-verify` (or `git push --no-verify`) skips the hooks. CI still
-runs the same checks, so a skipped problem is caught there.
+runs the `pre-commit` and `pre-push` checks (lint, format, typecheck, tests), so those problems
+are caught there. CI does **not** lint commit messages, so a message committed with
+`--no-verify` (or in the GitHub web UI) is not checked: keep it conventional by hand.
 
 ## Configuration
 
