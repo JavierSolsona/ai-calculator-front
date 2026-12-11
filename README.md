@@ -36,6 +36,38 @@ the `eslint-plugin-jsx-a11y` recommended rules for components (`src/**/*.tsx`). 
 adjusted is explained in `eslint.config.js`. Coverage thresholds (80% lines, branches, functions
 and statements) live in `vite.config.ts`; the HTML report goes to `coverage/` (gitignored).
 
+## Docker (local development)
+
+Requires Docker with Docker Compose. The container runs the Vite dev server with hot reload
+(HMR); it is **not** a production image.
+
+```bash
+pnpm install                # once, on the host, before the first `docker compose up`
+docker compose up --build   # http://localhost:5173
+docker compose down         # stop
+```
+
+- Run `pnpm install` on the host first (you need it anyway for lint, typecheck, the git hooks
+  and Playwright). If `./node_modules` does not exist yet, Docker creates it as **root** when
+  it mounts the container's `node_modules` volume, and a later host `pnpm install` fails with
+  `EACCES`. To recover: `sudo rm -rf node_modules && pnpm install`.
+- The source is bind-mounted into the container, so edits on the host reload the app without
+  rebuilding.
+- The container keeps its own `node_modules` (an anonymous volume, Linux binaries), not the
+  host's. After changing `package.json` or `pnpm-lock.yaml`, rebuild and renew that volume:
+  `docker compose up --build -V`.
+- The app calls the backend at `http://localhost:8000`. Override it with
+  `VITE_API_BASE_URL=http://… docker compose up` (or in `.env`, which Compose reads). The
+  compose file always sets `VITE_API_BASE_URL` in the container, so a value in `.env.local`
+  is ignored there (it only applies to `pnpm dev` on the host).
+- The backend is not part of this compose file: start it with `docker compose up --build` in
+  `ai-calculator-back` (it has its own compose with PostgreSQL). Without it the app shows
+  "Backend unavailable" with Retry.
+- The container publishes port 5173, the same as `pnpm dev` on the host: run one or the other.
+- On Docker Desktop (macOS/Windows), file change events may not reach the container; if hot
+  reload does not trigger there, file watching needs polling (`server.watch.usePolling` in
+  Vite), which is not configured.
+
 ## Git hooks and commit messages
 
 Hooks are managed by [husky](https://typicode.github.io/husky/) and install automatically on
@@ -82,7 +114,9 @@ First time only, download the browser:
 pnpm exec playwright install chromium
 ```
 
-Playwright starts the Vite dev server itself (or reuses one already on `127.0.0.1:5173`).
+Tests run against `http://127.0.0.1:5173`. If a dev server is already running there (the
+frontend container from `docker compose up`, or your own `pnpm dev`), Playwright reuses it;
+otherwise it starts `pnpm dev` itself. CI always starts `pnpm dev` (no Docker).
 
 - `pnpm test:e2e` (project `chromium`): backend mocked, so no Django needed.
   - `e2e/health.spec.ts`: connected, unavailable + retry, HTTP-error states, no console errors.
@@ -90,7 +124,8 @@ Playwright starts the Vite dev server itself (or reuses one already on `127.0.0.
   - `e2e/mobile.spec.ts`: 375px phone layout (no sideways scroll, card fits, status text wraps
     naturally, Retry is tappable and uses the page font).
 - `pnpm test:e2e:live` (project `live`): `e2e/*.live.spec.ts` against the real Django backend,
-  checking the full path including CORS. Start the backend first (`python manage.py runserver`).
+  checking the full path including CORS. Start the backend first on `:8000`
+  (`docker compose up` in `ai-calculator-back`, or `python manage.py runserver`).
 
 Failure screenshots and traces go to `test-results/` (gitignored).
 

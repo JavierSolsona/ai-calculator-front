@@ -5,7 +5,10 @@ const PORT = 5173
 const BASE_URL = `http://127.0.0.1:${PORT}`
 
 /**
- * End-to-end tests. Starts the Vite dev server automatically.
+ * End-to-end tests against the Vite dev server on 127.0.0.1:5173.
+ * Locally, a server already on that port is reused: the frontend container
+ * (`docker compose up`) or a `pnpm dev` you started. Otherwise, and always in CI,
+ * Playwright starts `pnpm dev` itself.
  * - `chromium` project (`pnpm test:e2e`): backend mocked, runs without Django.
  * - `live` project (`pnpm test:e2e:live`): `*.live.spec.ts` against the real backend on :8000.
  */
