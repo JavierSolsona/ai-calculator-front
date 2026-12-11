@@ -42,17 +42,24 @@ Requires Docker with Docker Compose. The container runs the Vite dev server with
 (HMR); it is **not** a production image.
 
 ```bash
+pnpm install                # once, on the host, before the first `docker compose up`
 docker compose up --build   # http://localhost:5173
 docker compose down         # stop
 ```
 
+- Run `pnpm install` on the host first (you need it anyway for lint, typecheck, the git hooks
+  and Playwright). If `./node_modules` does not exist yet, Docker creates it as **root** when
+  it mounts the container's `node_modules` volume, and a later host `pnpm install` fails with
+  `EACCES`. To recover: `sudo rm -rf node_modules && pnpm install`.
 - The source is bind-mounted into the container, so edits on the host reload the app without
   rebuilding.
 - The container keeps its own `node_modules` (an anonymous volume, Linux binaries), not the
   host's. After changing `package.json` or `pnpm-lock.yaml`, rebuild and renew that volume:
   `docker compose up --build -V`.
 - The app calls the backend at `http://localhost:8000`. Override it with
-  `VITE_API_BASE_URL=http://… docker compose up`.
+  `VITE_API_BASE_URL=http://… docker compose up` (or in `.env`, which Compose reads). The
+  compose file always sets `VITE_API_BASE_URL` in the container, so a value in `.env.local`
+  is ignored there (it only applies to `pnpm dev` on the host).
 - The backend is not part of this compose file: start it with `docker compose up --build` in
   `ai-calculator-back` (it has its own compose with PostgreSQL). Without it the app shows
   "Backend unavailable" with Retry.
