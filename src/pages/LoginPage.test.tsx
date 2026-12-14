@@ -168,6 +168,44 @@ describe('LoginPage', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
+  it('closes the error snackbar (and its Retry) when the user leaves the page', async () => {
+    stubRoutes({
+      [LOGIN]: () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    renderApp('/login')
+
+    const user = await fillAndSubmit()
+    await waitFor(() => expect(snackbar()).toHaveTextContent(/could not reach the server/i))
+
+    await user.click(screen.getByRole('link', { name: 'Create one' }))
+
+    expect(await screen.findByRole('heading', { level: 2, name: /create/i })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText(/could not reach the server/i)).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('shows no error snackbar for a request that fails after the user left the page', async () => {
+    let fail: (reason: unknown) => void = () => undefined
+    stubRoutes({ [LOGIN]: () => new Promise<Response>((_resolve, reject) => (fail = reject)) })
+    renderApp('/login')
+
+    const user = await fillAndSubmit()
+    await screen.findByRole('button', { name: 'Logging in…' })
+    await user.click(screen.getByRole('link', { name: 'Create one' }))
+    expect(await screen.findByRole('heading', { level: 2, name: /create/i })).toBeInTheDocument()
+
+    fail(new TypeError('Failed to fetch'))
+
+    // Let the rejected request settle before checking nothing was shown.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
   it('disables the button while sending', async () => {
     let answer: (res: Response) => void = () => undefined
     stubRoutes({ [LOGIN]: () => new Promise<Response>((resolve) => (answer = resolve)) })

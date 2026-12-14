@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type SubmitEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type SubmitEvent } from 'react'
 import { ApiError } from '../api/client'
 import { toFormErrors, type AuthField, type FormErrors } from '../api/auth'
 import type { FieldErrors } from '../auth/validation'
@@ -40,6 +40,17 @@ export function useAuthForm<K extends AuthField>({
   /** Form-level message shown above the submit button (e.g. "Invalid email or password."). */
   const [formError, setFormError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
+  const mounted = useRef(false)
+
+  // The snackbar lives above the routes, so an error from this form would otherwise stay open
+  // on the next page, where its Retry has no form to submit. Close it when the page goes away.
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      dismissError()
+    }
+  }, [dismissError])
 
   function handleChange(field: K) {
     return (event: ChangeEvent<HTMLInputElement>) => {
@@ -72,6 +83,9 @@ export function useAuthForm<K extends AuthField>({
       await send(values)
       lastAttemptUnreachable.current = false
     } catch (error) {
+      // The user left the page while the request was in flight: there is no form to show
+      // the error in, and a Retry would have nothing to submit.
+      if (!mounted.current) return
       const result = toFormErrors(error)
       const serverErrors: FieldErrors<K> = {}
       for (const field of fields) {
