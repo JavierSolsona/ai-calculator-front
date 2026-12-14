@@ -6,12 +6,19 @@ services:
     ports:
       - '127.0.0.1:5173:5173'
     volumes:
-      # Source bind mount for hot reload.
-      - .:/app
-      # Keep the container's own node_modules (Linux binaries) instead of the host's.
-      - /app/node_modules
+      # Only the app sources are bind-mounted (read-only), for hot reload. /app itself and
+      # /app/node_modules come from the image, so:
+      # - a `--build` after a dependency change always gives fresh node_modules (no stale
+      #   volume to renew), and
+      # - the container never writes into the host checkout, whatever the host user's uid.
+      # Changes to package.json, pnpm-lock.yaml or config files need `docker compose up --build`.
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+      - ./index.html:/app/index.html:ro
     environment:
-      VITE_API_BASE_URL: '${VITE_API_BASE_URL:-http://localhost:8000}'
+      # Blank by default: the app then calls port 8000 on the page's own host name
+      # (localhost or 127.0.0.1), so the SameSite=Lax session cookie is sent on both.
+      VITE_API_BASE_URL: '${VITE_API_BASE_URL:-}'
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:5173/ >/dev/null']
       interval: 10s

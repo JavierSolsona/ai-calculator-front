@@ -88,3 +88,63 @@ test.describe('mobile layout', () => {
     await expectNoHorizontalOverflow(page)
   })
 })
+
+test.describe('mobile layout: auth pages', () => {
+  const USER = { id: 1, name: 'Ada Lovelace', email: 'ada@example.com' }
+
+  test.beforeEach(async ({ page }) => {
+    await page.route(HEALTH_URL, fulfillOk)
+    await page.route('**/api/auth/csrf/', (route) => route.fulfill({ json: { csrfToken: 't' } }))
+    await page.route('**/api/auth/me/', (route) => route.fulfill({ json: { user: USER } }))
+    await page.route('**/api/auth/login/', (route) =>
+      route.fulfill({ status: 401, json: { detail: 'Invalid email or password.' } }),
+    )
+  })
+
+  /** Every input and button is at least a 24px target (WCAG 2.5.8) and inside the viewport. */
+  async function expectTappableControls(page: Page) {
+    const viewport = present(page.viewportSize(), 'viewport size')
+    for (const control of await page.locator('main input, main button').all()) {
+      const box = present(await control.boundingBox(), 'control box')
+      expect(box.height).toBeGreaterThanOrEqual(24)
+      expect(box.width).toBeGreaterThanOrEqual(24)
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+    }
+  }
+
+  for (const path of ['/login', '/register']) {
+    test(`${path} form fits the viewport`, async ({ page }) => {
+      await page.goto(path)
+      await expect(page.getByRole('status')).toContainText('Connected')
+      await expect(page.getByLabel('Email')).toBeVisible()
+
+      await expectTappableControls(page)
+      await expectNoHorizontalOverflow(page)
+    })
+  }
+
+  test('/home fits the viewport', async ({ page }) => {
+    await page.goto('/home')
+    await expect(page.getByRole('heading', { level: 2, name: USER.name })).toBeVisible()
+
+    await expectTappableControls(page)
+    await expectNoHorizontalOverflow(page)
+  })
+
+  test('the pop-up fits the viewport', async ({ page }) => {
+    await page.goto('/login')
+    await page.getByLabel('Email').fill(USER.email)
+    await page.getByLabel('Password').fill('secret')
+    await page.getByRole('button', { name: 'Log in' }).tap()
+
+    const popup = page.locator('.notification')
+    await expect(popup).toContainText('Invalid email or password.')
+    const viewport = present(page.viewportSize(), 'viewport size')
+    const box = present(await popup.boundingBox(), 'pop-up box')
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+    await expectNoHorizontalOverflow(page)
+  })
+})

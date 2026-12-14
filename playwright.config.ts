@@ -40,5 +40,10 @@ export default defineConfig({
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
+    // The page runs on 127.0.0.1, so the API must too: the SameSite=Lax session cookie set by
+    // `localhost:8000` is not sent from `127.0.0.1:5173` (different sites). Mocked tests match
+    // `**/api/...`, so they work with either host. A reused dev server keeps its own setting;
+    // without the variable the app's default follows the page host, which also works.
+    env: { VITE_API_BASE_URL: 'http://127.0.0.1:8000' },
   },
 })
