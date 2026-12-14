@@ -4,7 +4,7 @@ import {
   API_BASE_URL,
   ApiError,
   DEFAULT_TIMEOUT_MS,
-  DEV_API_BASE_URL,
+  devApiBaseUrl,
   InvalidResponseError,
   NetworkError,
   resolveApiBaseUrl,
@@ -137,9 +137,28 @@ describe('response validation (B3)', () => {
 // Independent of any local .env: the resolver is tested directly, and the module-level
 // value is checked with a stubbed env and a fresh import.
 describe('API base URL', () => {
-  it('defaults to the local dev backend in development', () => {
-    expect(resolveApiBaseUrl(undefined, true)).toBe(DEV_API_BASE_URL)
-    expect(resolveApiBaseUrl('  ', true)).toBe(DEV_API_BASE_URL)
+  it('defaults to port 8000 on the same host as the page in development', () => {
+    const onIp = { protocol: 'http:', hostname: '127.0.0.1' }
+    const onLocalhost = { protocol: 'http:', hostname: 'localhost' }
+    expect(resolveApiBaseUrl(undefined, true, onIp)).toBe('http://127.0.0.1:8000')
+    expect(resolveApiBaseUrl('  ', true, onLocalhost)).toBe('http://localhost:8000')
+    expect(resolveApiBaseUrl(undefined, true, { protocol: 'https:', hostname: 'dev.test' })).toBe(
+      'https://dev.test:8000',
+    )
+    // Uses the real page location by default (jsdom: localhost).
+    expect(resolveApiBaseUrl(undefined, true)).toBe(devApiBaseUrl(window.location))
+  })
+
+  it('falls back to localhost when there is no page', () => {
+    expect(devApiBaseUrl(undefined)).toBe('http://localhost:8000')
+    expect(resolveApiBaseUrl(undefined, true, { protocol: 'http:', hostname: '' })).toBe(
+      'http://localhost:8000',
+    )
+  })
+
+  it('the configured URL wins over the page host', () => {
+    const onIp = { protocol: 'http:', hostname: '127.0.0.1' }
+    expect(resolveApiBaseUrl('http://localhost:8000', true, onIp)).toBe('http://localhost:8000')
   })
 
   it('uses the configured URL without trailing slashes', () => {

@@ -1,15 +1,33 @@
-/** Used only in development and tests, when `VITE_API_BASE_URL` is not set. */
-export const DEV_API_BASE_URL = 'http://localhost:8000'
+/** Port of the local Django dev server. */
+const DEV_API_PORT = 8000
+
+type PageLocation = Pick<Location, 'protocol' | 'hostname'>
+
+/**
+ * Development default when `VITE_API_BASE_URL` is not set: the backend on port 8000 of the
+ * **same host name as the page**. The session and CSRF cookies are `SameSite=Lax`, and
+ * `localhost` and `127.0.0.1` are different sites, so a fixed host would break login whenever
+ * the app is opened on the other one. Without a page (e.g. Node), falls back to localhost.
+ */
+export function devApiBaseUrl(page: PageLocation | undefined): string {
+  if (!page?.hostname) return `http://localhost:${String(DEV_API_PORT)}`
+  return `${page.protocol}//${page.hostname}:${String(DEV_API_PORT)}`
+}
 
 /**
  * Works out the backend base URL (without a trailing slash). Outside development
  * a missing value is an error, not a silent fallback to localhost. `vite build`
  * also refuses to build without it (see vite.config.ts).
  */
-export function resolveApiBaseUrl(configured: string | undefined, isDev: boolean): string {
+export function resolveApiBaseUrl(
+  configured: string | undefined,
+  isDev: boolean,
+  // `undefined` at runtime outside a browser (no `location`), even though the DOM types say otherwise.
+  page: PageLocation | undefined = globalThis.location,
+): string {
   const value = configured?.trim()
   if (value) return value.replace(/\/+$/, '')
-  if (isDev) return DEV_API_BASE_URL
+  if (isDev) return devApiBaseUrl(page)
   throw new Error('VITE_API_BASE_URL is not set. It is required for production builds.')
 }
 
@@ -26,16 +44,32 @@ export interface RequestOptions {
   signal?: AbortSignal
   /** Overall time limit for the request, including reading the body. */
   timeoutMs?: number
+  /** Cookie policy. Left unset (browser default) unless the endpoint needs the session cookie. */
+  credentials?: RequestCredentials
+  /** Extra request headers (e.g. `X-CSRFToken`). */
+  headers?: Record<string, string>
+}
+
+interface ApiErrorDetails {
+  /** Parsed JSON error body; only set when the response declared a JSON content type. */
+  body?: unknown
+  /** Seconds from the `Retry-After` header (e.g. on 429), when present and numeric. */
+  retryAfterSeconds?: number
 }
 
 /** Thrown when the backend answers with a non-2xx status. */
 export class ApiError extends Error {
   readonly status: number
+  /** Parsed JSON error body (e.g. DRF's `{"detail": …}`); `undefined` for non-JSON bodies. */
+  readonly body?: unknown
+  readonly retryAfterSeconds?: number
 
-  constructor(status: number, path: string) {
+  constructor(status: number, path: string, { body, retryAfterSeconds }: ApiErrorDetails = {}) {
     super(`Request to ${path} failed with status ${status}`)
     this.name = 'ApiError'
     this.status = status
+    this.body = body
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -77,15 +111,27 @@ export function isAbortError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError'
 }
 
+function isJsonResponse(res: Response): boolean {
+  const type = res.headers.get('Content-Type') ?? ''
+  return /^application\/([\w.-]+\+)?json\b/i.test(type.trim())
+}
+
+/** `Retry-After` in whole seconds. The HTTP-date form is not used by the backend and is ignored. */
+function parseRetryAfter(res: Response): number | undefined {
+  const value = res.headers.get('Retry-After')?.trim()
+  if (!value || !/^\d+$/.test(value)) return undefined
+  return Number(value)
+}
+
 /**
- * GET a JSON resource from the backend.
- * Paths must include the trailing slash (e.g. `/api/health/`); the backend
- * redirects slash-less URLs. Error bodies (e.g. Django's HTML 404) are never parsed.
- * The result is unvalidated JSON: endpoint modules must check its shape.
+ * Sends one request and returns the parsed JSON body (`undefined` for 204 No Content).
+ * Shared by `getJson` and `postJson`: timeout, caller abort and error mapping.
  */
-export async function getJson(
+async function request(
+  method: 'GET' | 'POST',
   path: string,
-  { signal, timeoutMs = DEFAULT_TIMEOUT_MS }: RequestOptions = {},
+  body: string | undefined,
+  { signal, timeoutMs = DEFAULT_TIMEOUT_MS, credentials, headers }: RequestOptions,
 ): Promise<unknown> {
   const url = `${API_BASE_URL}${path}`
 
@@ -102,18 +148,43 @@ export async function getJson(
   if (signal?.aborted) onCallerAbort()
   else signal?.addEventListener('abort', onCallerAbort, { once: true })
 
+  const init: RequestInit = {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    signal: controller.signal,
+  }
+  if (body !== undefined) init.body = body
+  // Only set when asked for, so endpoints like health keep the browser default.
+  if (credentials) init.credentials = credentials
+
   try {
     let res: Response
     try {
-      res = await fetch(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      })
+      res = await fetch(url, init)
     } catch (err) {
       throw mapFailure(err)
     }
-    if (!res.ok) throw new ApiError(res.status, path)
+    if (!res.ok) {
+      // Only JSON error bodies (DRF errors) are read; HTML error pages are never parsed.
+      let errorBody: unknown
+      if (isJsonResponse(res)) {
+        try {
+          errorBody = await res.json()
+        } catch (err) {
+          if (timedOut || signal?.aborted) throw mapFailure(err)
+          // A malformed JSON error body: keep the status, drop the body.
+        }
+      }
+      throw new ApiError(res.status, path, {
+        body: errorBody,
+        retryAfterSeconds: parseRetryAfter(res),
+      })
+    }
+    if (res.status === 204) return undefined
 
     try {
       return await res.json()
@@ -131,4 +202,26 @@ export async function getJson(
     if (isAbortError(err) || signal?.aborted) return err
     return new NetworkError(url, { cause: err })
   }
+}
+
+/**
+ * GET a JSON resource from the backend.
+ * Paths must include the trailing slash (e.g. `/api/health/`); the backend
+ * redirects slash-less URLs. Non-JSON error bodies (e.g. Django's HTML 404) are never parsed.
+ * The result is unvalidated JSON: endpoint modules must check its shape.
+ */
+export function getJson(path: string, options: RequestOptions = {}): Promise<unknown> {
+  return request('GET', path, undefined, options)
+}
+
+/**
+ * POST a JSON body (omit `body` to send none). Returns the unvalidated JSON response,
+ * or `undefined` for 204 No Content. Same path rules and error mapping as `getJson`.
+ */
+export function postJson(
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<unknown> {
+  return request('POST', path, body === undefined ? undefined : JSON.stringify(body), options)
 }

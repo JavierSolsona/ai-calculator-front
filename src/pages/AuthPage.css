@@ -1,0 +1,31 @@
+/* Same card frame as the backend status card (HealthStatus.css), stacked below it. */
+.auth-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem 1.25rem 1.25rem;
+  max-width: 28rem;
+  margin: 1.5rem auto 0;
+  text-align: left;
+}
+.auth-card:focus {
+  outline: none;
+}
+.auth-card:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.auth-card__title {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+.auth-card__msg {
+  margin: 0;
+}
+.auth-card__error {
+  margin: 0;
+  color: var(--error);
+}
+.auth-card__switch {
+  margin: 1rem 0 0;
+}

@@ -34,6 +34,18 @@ export default tseslint.config(
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
       // Keep idiomatic one-liners such as `waitFor(() => expect(...))` and `() => ctrl.abort()`.
       '@typescript-eslint/no-confusing-void-expression': ['error', { ignoreArrowShorthand: true }],
+      // Approved decision D2: import only the MUI components that are used, one path each.
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@mui/material',
+              message: 'Import MUI components by path, e.g. @mui/material/Button',
+            },
+          ],
+        },
+      ],
     },
   },
   {
