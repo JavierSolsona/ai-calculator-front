@@ -76,7 +76,7 @@ export function useAuthForm<K extends AuthField>({
     }
 
     // A new attempt makes the previous error stale: close it so it cannot follow the user
-    // to /home after a successful login. A failure below shows a fresh one.
+    // to /calculator after a successful login. A failure below shows a fresh one.
     dismissError()
     setSubmitting(true)
     try {

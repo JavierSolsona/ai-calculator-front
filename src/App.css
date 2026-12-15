@@ -1,6 +1,20 @@
+/* Centered frame of the guest pages (/login, /register) and the session loading state. */
 .app {
   max-width: 48rem;
   margin: 0 auto;
   padding: 3rem 1rem;
   text-align: center;
+}
+
+/* Heading of the logged-in pages (Calculator, History). */
+.page-title {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+}
+.page-title:focus {
+  outline: none;
+}
+.page-title:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }

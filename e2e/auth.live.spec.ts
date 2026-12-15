@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 
-// Real backend (no mocks): the full register → login → home → logout flow, with the real
+// Real backend (no mocks): the full register → login → calculator → logout flow, with the real
 // session cookie, CSRF and CORS. Requires the Django backend on http://127.0.0.1:8000
 // (Playwright points the dev server at it; see playwright.config.ts).
 // Creates one user per run in the dev database and never deletes it. Each run makes 2 register
@@ -56,6 +56,21 @@ async function expectCookiesReachApi(page: Page) {
   ).toBe('ok')
 }
 
+test('a logged-out visit to /login logs no console errors', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text())
+  })
+  page.on('pageerror', (err) => errors.push(err.message))
+
+  await page.goto('/login')
+  await expect(page.getByRole('heading', { level: 2, name: 'Log in' })).toBeVisible({
+    timeout: 10_000,
+  })
+  // GET /api/auth/session/ answers 200 when logged out, so there is no 401 to log.
+  expect(errors).toEqual([])
+})
+
 test('register, log in, reload, log out, and reject a duplicate email', async ({ page }) => {
   const email = `e2e-${Date.now()}@example.com`
 
@@ -68,19 +83,26 @@ test('register, log in, reload, log out, and reject a duplicate email', async ({
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).toHaveURL(/\/home$/, { timeout: 10_000 })
-  const name = page.getByRole('heading', { level: 2, name: 'E2E User' })
+  await expect(page).toHaveURL(/\/calculator$/, { timeout: 10_000 })
+  const panel = page.getByRole('navigation', { name: 'Main' })
+  const name = panel.getByText('E2E User')
   await expect(name).toBeVisible()
 
   // The session cookie survives a reload.
   await page.reload()
   await expect(name).toBeVisible({ timeout: 10_000 })
 
-  await page.getByRole('button', { name: 'Log out' }).click()
+  // Logged in, the guest pages send the user to the calculator.
+  for (const path of ['/login', '/register']) {
+    await page.goto(path)
+    await expect(page).toHaveURL(/\/calculator$/, { timeout: 10_000 })
+  }
+
+  await panel.getByRole('button', { name: 'Log out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await expect(snackbar(page)).toContainText('You have been logged out.')
 
-  await page.goto('/home')
+  await page.goto('/calculator')
   await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 })
 
   await register(page, email)

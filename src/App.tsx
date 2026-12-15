@@ -1,29 +1,50 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Outlet, Route, Routes } from 'react-router'
 import { ThemeProvider } from '@mui/material/styles'
-import HealthStatus from './components/HealthStatus'
+import AppLayout from './components/AppLayout'
+import GuestOnly from './components/GuestOnly'
 import NotificationProvider from './components/NotificationProvider'
-import HomePage from './pages/HomePage'
+import CalculatorPage from './pages/CalculatorPage'
+import HistoryPage from './pages/HistoryPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import { theme } from './theme'
 import './App.css'
 
-/** App shell (heading + backend status) on every page; the router is provided by main.tsx. */
+/** Centered frame of the guest pages: the app heading above the card. */
+function GuestShell() {
+  return (
+    <main className="app">
+      <h1>AI Calculator</h1>
+      <Outlet />
+    </main>
+  )
+}
+
+/**
+ * Routes. Guest pages (/login, /register) redirect a logged-in user to /calculator; the
+ * logged-in pages share AppLayout (side panel + session check). The router is provided by
+ * main.tsx.
+ */
 export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <NotificationProvider>
-        <main className="app">
-          <h1>AI Calculator</h1>
-          <HealthStatus />
-          <Routes>
-            <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/home" element={<HomePage />} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
-          </Routes>
-        </main>
+        <Routes>
+          <Route element={<GuestShell />}>
+            <Route element={<GuestOnly />}>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+            </Route>
+          </Route>
+          <Route element={<AppLayout />}>
+            <Route path="/calculator" element={<CalculatorPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+          </Route>
+          {/* Old links from before the calculator existed. */}
+          <Route path="/home" element={<Navigate to="/calculator" replace />} />
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
       </NotificationProvider>
     </ThemeProvider>
   )

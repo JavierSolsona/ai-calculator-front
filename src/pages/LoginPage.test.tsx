@@ -6,12 +6,34 @@ import {
   detailResponse,
   jsonBody,
   jsonResponse,
+  SESSION,
+  sessionResponse,
   stubRoutes,
   USER_OK,
 } from '../test/fetchMock'
-import { renderApp } from '../test/renderApp'
+import { renderGuestPage } from '../test/renderApp'
 
 const LOGIN = '/api/auth/login/'
+type Handler = () => Response | Promise<Response>
+
+/**
+ * Stubs login with `handler`; the session check answers "not logged in" until a login
+ * succeeds, then "logged in" (so /calculator's layout lets the user in).
+ */
+function stubLogin(handler: Handler) {
+  let loggedIn = false
+  return stubRoutes({
+    [LOGIN]: async () => {
+      const res = await handler()
+      if (res.ok) loggedIn = true
+      return res
+    },
+    [SESSION]: () => sessionResponse(loggedIn ? USER_OK : null),
+  })
+}
+
+/** The calculator page after a successful login. */
+const findCalculator = () => screen.findByRole('heading', { level: 2, name: 'Calculator' })
 
 async function fillAndSubmit(email = 'Ada@Example.com ', password = 'secret-password') {
   const user = userEvent.setup()
@@ -21,7 +43,7 @@ async function fillAndSubmit(email = 'Ada@Example.com ', password = 'secret-pass
   return user
 }
 
-/** The snackbar is the MUI Alert; HealthStatus has no alert while the backend is up. */
+/** The snackbar is the MUI Alert (the only alert on the page). */
 function snackbar() {
   return screen.getByRole('alert')
 }
@@ -29,7 +51,7 @@ function snackbar() {
 describe('LoginPage', () => {
   it('validates inline and sends nothing while invalid', async () => {
     const fetchFn = stubRoutes()
-    renderApp('/login')
+    await renderGuestPage('/login')
     const user = userEvent.setup()
 
     await user.click(screen.getByRole('button', { name: 'Log in' }))
@@ -47,16 +69,14 @@ describe('LoginPage', () => {
     expect(email).not.toHaveAccessibleDescription()
   })
 
-  it('logs in and goes to /home', async () => {
-    const fetchFn = stubRoutes({
-      [LOGIN]: () => jsonResponse({ user: USER_OK }),
-      '/api/auth/me/': () => jsonResponse({ user: USER_OK }),
-    })
-    renderApp('/login')
+  it('logs in and goes to /calculator', async () => {
+    const fetchFn = stubLogin(() => jsonResponse({ user: USER_OK }))
+    await renderGuestPage('/login')
 
     await fillAndSubmit()
 
-    expect(await screen.findByRole('heading', { name: USER_OK.name })).toBeInTheDocument()
+    expect(await findCalculator()).toBeInTheDocument()
+    expect(screen.getByText(USER_OK.name)).toBeInTheDocument()
     expect(jsonBody(callsTo(fetchFn, LOGIN)[0][1])).toEqual({
       email: 'Ada@Example.com',
       password: 'secret-password',
@@ -65,7 +85,7 @@ describe('LoginPage', () => {
 
   it('shows 401 inline and in the snackbar', async () => {
     stubRoutes({ [LOGIN]: () => detailResponse(401, 'Invalid email or password.') })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     await fillAndSubmit()
 
@@ -86,7 +106,7 @@ describe('LoginPage', () => {
           'Retry-After': '30',
         }),
     })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     await fillAndSubmit()
 
@@ -99,14 +119,11 @@ describe('LoginPage', () => {
 
   it('offers Retry when the backend does not answer, and Retry sends the same body', async () => {
     let up = false
-    const fetchFn = stubRoutes({
-      [LOGIN]: () => {
-        if (!up) throw new TypeError('Failed to fetch')
-        return jsonResponse({ user: USER_OK })
-      },
-      '/api/auth/me/': () => jsonResponse({ user: USER_OK }),
+    const fetchFn = stubLogin(() => {
+      if (!up) throw new TypeError('Failed to fetch')
+      return jsonResponse({ user: USER_OK })
     })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     const user = await fillAndSubmit()
 
@@ -114,7 +131,7 @@ describe('LoginPage', () => {
     up = true
     await user.click(within(snackbar()).getByRole('button', { name: 'Retry' }))
 
-    expect(await screen.findByRole('heading', { name: USER_OK.name })).toBeInTheDocument()
+    expect(await findCalculator()).toBeInTheDocument()
     const bodies = callsTo(fetchFn, LOGIN).map(([, init]) => init?.body)
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toBe(bodies[0])
@@ -122,23 +139,20 @@ describe('LoginPage', () => {
 
   it('closes a stale 401 snackbar when a later login succeeds', async () => {
     let attempts = 0
-    stubRoutes({
-      [LOGIN]: () => {
-        attempts += 1
-        return attempts === 1
-          ? detailResponse(401, 'Invalid email or password.')
-          : jsonResponse({ user: USER_OK })
-      },
-      '/api/auth/me/': () => jsonResponse({ user: USER_OK }),
+    stubLogin(() => {
+      attempts += 1
+      return attempts === 1
+        ? detailResponse(401, 'Invalid email or password.')
+        : jsonResponse({ user: USER_OK })
     })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     const user = await fillAndSubmit()
     await waitFor(() => expect(snackbar()).toHaveTextContent('Invalid email or password.'))
 
     await user.click(screen.getByRole('button', { name: 'Log in' }))
 
-    expect(await screen.findByRole('heading', { name: USER_OK.name })).toBeInTheDocument()
+    expect(await findCalculator()).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.queryByText('Invalid email or password.')).not.toBeInTheDocument(),
     )
@@ -147,21 +161,18 @@ describe('LoginPage', () => {
 
   it('closes a stale network-error snackbar when the submit button is used instead of Retry', async () => {
     let up = false
-    stubRoutes({
-      [LOGIN]: () => {
-        if (!up) throw new TypeError('Failed to fetch')
-        return jsonResponse({ user: USER_OK })
-      },
-      '/api/auth/me/': () => jsonResponse({ user: USER_OK }),
+    stubLogin(() => {
+      if (!up) throw new TypeError('Failed to fetch')
+      return jsonResponse({ user: USER_OK })
     })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     const user = await fillAndSubmit()
     await waitFor(() => expect(snackbar()).toHaveTextContent(/could not reach the server/i))
     up = true
     await user.click(screen.getByRole('button', { name: 'Log in' }))
 
-    expect(await screen.findByRole('heading', { name: USER_OK.name })).toBeInTheDocument()
+    expect(await findCalculator()).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.queryByText(/could not reach the server/i)).not.toBeInTheDocument(),
     )
@@ -174,7 +185,7 @@ describe('LoginPage', () => {
         throw new TypeError('Failed to fetch')
       },
     })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     const user = await fillAndSubmit()
     await waitFor(() => expect(snackbar()).toHaveTextContent(/could not reach the server/i))
@@ -191,7 +202,7 @@ describe('LoginPage', () => {
   it('shows no error snackbar for a request that fails after the user left the page', async () => {
     let fail: (reason: unknown) => void = () => undefined
     stubRoutes({ [LOGIN]: () => new Promise<Response>((_resolve, reject) => (fail = reject)) })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     const user = await fillAndSubmit()
     await screen.findByRole('button', { name: 'Logging in…' })
@@ -209,7 +220,7 @@ describe('LoginPage', () => {
   it('disables the button while sending', async () => {
     let answer: (res: Response) => void = () => undefined
     stubRoutes({ [LOGIN]: () => new Promise<Response>((resolve) => (answer = resolve)) })
-    renderApp('/login')
+    await renderGuestPage('/login')
 
     await fillAndSubmit()
 
