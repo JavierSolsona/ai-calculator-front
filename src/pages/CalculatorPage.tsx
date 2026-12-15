@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Button from '@mui/material/Button'
-import { NetworkError } from '../api/client'
+import { NetworkError, TimeoutError } from '../api/client'
 import { toFormErrors } from '../api/auth'
 import {
   createOperation,
@@ -20,6 +20,9 @@ const MAX_INTEGER_DIGITS = 15
 const MAX_DECIMALS = 10
 
 const UNREACHABLE_NOT_SAVED = 'Could not reach the server. The operation was not saved.'
+/** A timeout is not a "never arrived": the backend may have stored the row after we gave up. */
+const TIMEOUT_MAYBE_SAVED =
+  'The server did not answer in time. The operation may have been saved; check History before trying again.'
 
 interface Entry {
   a: string
@@ -58,6 +61,8 @@ const operand = (value: string) => value.replace(/\.$/, '')
 function failureMessage(error: unknown): string {
   const messages = validationMessages(error)
   if (messages.length > 0) return messages.join(' ')
+  // TimeoutError is a NetworkError subclass: check it first.
+  if (error instanceof TimeoutError) return TIMEOUT_MAYBE_SAVED
   if (error instanceof NetworkError) return UNREACHABLE_NOT_SAVED
   return `${toFormErrors(error).message ?? 'Something went wrong.'} The operation was not saved.`
 }
@@ -118,7 +123,8 @@ function keyProps(key: Key): { text: string; label?: string; className: string }
 /**
  * Two-number calculator. `=` stores the operation through the backend, which computes the
  * result; nothing is calculated here. A failed operation is not stored and is explained
- * inline and in the snackbar (with Retry when the server did not answer).
+ * inline and in the snackbar (with Retry when the server could not be reached; not after a
+ * timeout, when the operation may have been stored anyway).
  */
 export default function CalculatorPage() {
   const notify = useNotify()
@@ -156,9 +162,12 @@ export default function CalculatorPage() {
       notify({
         severity: 'error',
         message,
-        ...(err instanceof NetworkError && {
-          action: { label: 'Retry', onClick: () => void send(input) },
-        }),
+        // Retry only when the request never reached the server; after a timeout it may
+        // have been stored, and a blind retry could save it twice.
+        ...(err instanceof NetworkError &&
+          !(err instanceof TimeoutError) && {
+            action: { label: 'Retry', onClick: () => void send(input) },
+          }),
       })
     } finally {
       if (mounted.current) setPending(false)

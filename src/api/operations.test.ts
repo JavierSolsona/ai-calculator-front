@@ -93,6 +93,14 @@ describe('dates', () => {
     expect(todayString(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
   })
 
+  it('rounds historical offsets that are not whole minutes, keeping the instant', () => {
+    // Before 1901 Madrid used local mean time (−0:14:44), a fractional number of minutes.
+    const midnight = new Date(1850, 0, 1)
+    const text = toLocalIsoString(midnight)
+    expect(text).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/)
+    expect(Date.parse(text)).toBe(Math.floor(midnight.getTime() / 1000) * 1000)
+  })
+
   it('formats negative offsets', () => {
     vi.stubEnv('TZ', 'America/New_York')
     expect(toLocalIsoString(new Date(2026, 11, 14))).toBe('2026-12-14T00:00:00-05:00')

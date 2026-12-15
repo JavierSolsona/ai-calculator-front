@@ -120,14 +120,21 @@ const pad = (n: number, width = 2) => String(n).padStart(width, '0')
 /**
  * ISO 8601 in the **local** time zone with its offset, e.g. `2026-12-14T00:00:00+01:00`
  * (`toISOString()` would give the same instant in UTC). Seconds precision.
+ *
+ * Historical local-mean-time offsets (usually before ~1900) are not whole minutes (e.g.
+ * Madrid's −0:14:44), which ISO 8601 offsets cannot express. The offset is rounded to whole
+ * minutes and the clock time is written for that offset, so the string is still valid and
+ * names the same instant (e.g. `1849-12-31T23:59:44-00:15`).
  */
 export function toLocalIsoString(date: Date): string {
-  const offset = -date.getTimezoneOffset()
+  const offset = Math.round(-date.getTimezoneOffset())
   const sign = offset >= 0 ? '+' : '-'
   const abs = Math.abs(offset)
+  // The UTC fields of the shifted time are the clock time at `offset`.
+  const local = new Date(date.getTime() + offset * 60_000)
   return (
-    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${pad(local.getUTCFullYear(), 4)}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())}` +
+    `T${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}` +
     `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
   )
 }

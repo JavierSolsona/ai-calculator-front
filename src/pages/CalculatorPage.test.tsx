@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { DEFAULT_TIMEOUT_MS } from '../api/client'
 import {
   callsTo,
   CSRF_TOKEN,
@@ -187,6 +188,37 @@ describe('CalculatorPage', () => {
     const bodies = callsTo(fetchFn, OPERATIONS).map(([, init]) => init?.body)
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toBe(bodies[0])
+  })
+
+  it('timeout: says it may have been saved and offers no Retry', async () => {
+    // Hangs until the client gives up (it aborts the request at its timeout).
+    const hang: Handler = (init) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    const { fetchFn } = await renderCalculator(hang)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) })
+      await press(user, '1', 'Add', '2', 'Equals')
+      await waitFor(() => expect(display()).toHaveTextContent('Calculating…'))
+      await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS)
+
+      expect(
+        await screen.findByText(/did not answer in time.*check history before trying again/i, {
+          selector: '#calc-error',
+        }),
+      ).toBeInTheDocument()
+      await waitFor(() => expect(snackbar()).toHaveTextContent(/may have been saved/i))
+      expect(
+        within(snackbar() as HTMLElement).queryByRole('button', { name: 'Retry' }),
+      ).not.toBeInTheDocument()
+      expect(callsTo(fetchFn, OPERATIONS)).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a 500 says the operation was not saved', async () => {
