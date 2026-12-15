@@ -1,0 +1,33 @@
+.history-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+.history-filter__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.history-filter__actions {
+  display: flex;
+  gap: 0.5rem;
+  padding-top: 0.15rem;
+}
+.history__msg {
+  margin: 1rem 0;
+}
+.history__error,
+.history__dialog-error {
+  margin: 0 0 0.75rem;
+  color: var(--error);
+}
+.history__results--loading {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.history__number {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

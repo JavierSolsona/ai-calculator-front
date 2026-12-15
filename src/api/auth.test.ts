@@ -1,21 +1,27 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
-  fetchCurrentUser,
+  fetchSession,
   login,
   logout,
+  parseSessionResponse,
   parseUserResponse,
   register,
   toFormErrors,
   UNREACHABLE_MESSAGE,
 } from './auth'
 import { ApiError, InvalidResponseError, NetworkError, TimeoutError } from './client'
+import { sendWithCsrf } from './csrf'
 import {
   callsTo,
   CSRF_TOKEN,
   detailResponse,
+  hangingFetch,
   jsonBody,
   jsonResponse,
   pathsCalled as pathsOf,
+  SESSION,
+  sessionResponse,
+  stubFetch,
   stubRoutes,
   USER_OK,
 } from '../test/fetchMock'
@@ -70,21 +76,62 @@ describe('auth requests', () => {
     expect(init?.credentials).toBe('include')
   })
 
-  it('me: GETs with credentials; 401 is an ApiError', async () => {
-    const fetchFn = stubRoutes({ '/api/auth/me/': () => jsonResponse({ user: USER_OK }) })
-    await expect(fetchCurrentUser()).resolves.toEqual(USER_OK)
-    expect(callsTo(fetchFn, '/api/auth/me/')[0][1]?.credentials).toBe('include')
+  it('session: GETs with credentials and returns the user, or null when logged out', async () => {
+    const fetchFn = stubRoutes({ [SESSION]: () => sessionResponse(USER_OK) })
+    await expect(fetchSession()).resolves.toEqual(USER_OK)
+    const [, init] = callsTo(fetchFn, SESSION)[0]
+    expect(init?.method).toBe('GET')
+    expect(init?.credentials).toBe('include')
 
-    stubRoutes({
-      '/api/auth/me/': () => detailResponse(401, 'Authentication credentials were not provided.'),
-    })
-    await expect(fetchCurrentUser()).rejects.toMatchObject({ name: 'ApiError', status: 401 })
+    stubRoutes({ [SESSION]: () => sessionResponse(null) })
+    await expect(fetchSession()).resolves.toBeNull()
+  })
+
+  it('session: a 500 is an ApiError and a hang is a TimeoutError', async () => {
+    stubRoutes({ [SESSION]: () => detailResponse(500, 'Boom.') })
+    await expect(fetchSession()).rejects.toMatchObject({ name: 'ApiError', status: 500 })
+
+    vi.useFakeTimers()
+    stubFetch(hangingFetch)
+    const result = fetchSession({ timeoutMs: 50 }).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(await result).toBeInstanceOf(TimeoutError)
+    vi.useRealTimers()
+  })
+
+  it('DELETE-capable CSRF helper: fetches a token, then DELETEs with it', async () => {
+    const fetchFn = stubRoutes({ '/api/x/1/': () => new Response(null, { status: 204 }) })
+    await expect(sendWithCsrf('DELETE', '/api/x/1/', undefined)).resolves.toBeUndefined()
+    expect(pathsOf(fetchFn)).toEqual(['/api/auth/csrf/', '/api/x/1/'])
+    const [, init] = callsTo(fetchFn, '/api/x/1/')[0]
+    expect(init?.method).toBe('DELETE')
+    expect(init?.credentials).toBe('include')
+    expect(init?.headers).toMatchObject({ 'X-CSRFToken': CSRF_TOKEN })
   })
 
   it('stops before the POST when the CSRF token is missing', async () => {
     const fetchFn = stubRoutes({ '/api/auth/csrf/': () => jsonResponse({}) })
     await expect(logout()).rejects.toBeInstanceOf(InvalidResponseError)
     expect(pathsOf(fetchFn)).toEqual(['/api/auth/csrf/'])
+  })
+})
+
+describe('parseSessionResponse', () => {
+  it('returns the user or null', () => {
+    expect(parseSessionResponse({ authenticated: true, user: USER_OK })).toEqual(USER_OK)
+    expect(parseSessionResponse({ authenticated: false, user: null })).toBeNull()
+  })
+
+  it.each([
+    ['null', null],
+    ['empty', {}],
+    ['string flag', { authenticated: 'true', user: USER_OK }],
+    ['authenticated without user', { authenticated: true, user: null }],
+    ['authenticated with a bad user', { authenticated: true, user: { id: 1 } }],
+    ['anonymous with a user', { authenticated: false, user: USER_OK }],
+    ['anonymous without the user key', { authenticated: false }],
+  ])('rejects %s', (_label, body) => {
+    expect(() => parseSessionResponse(body)).toThrow(InvalidResponseError)
   })
 })
 

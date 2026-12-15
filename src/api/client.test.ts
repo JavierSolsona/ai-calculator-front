@@ -2,10 +2,14 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   API_BASE_URL,
   ApiError,
+  DEFAULT_TIMEOUT_MS,
+  deleteJson,
+  devApiBaseUrl,
   getJson,
   InvalidResponseError,
   NetworkError,
   postJson,
+  resolveApiBaseUrl,
   TimeoutError,
 } from './client'
 import {
@@ -18,6 +22,7 @@ import {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
 })
 
 describe('postJson', () => {
@@ -113,7 +118,44 @@ describe('postJson', () => {
   })
 })
 
+describe('deleteJson', () => {
+  it('sends DELETE with no body, credentials and headers; 204 resolves to undefined', async () => {
+    const fetchFn = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
+
+    await expect(
+      deleteJson('/api/x/7/', { credentials: 'include', headers: { 'X-CSRFToken': 't' } }),
+    ).resolves.toBeUndefined()
+
+    const [url, init] = fetchFn.mock.calls[0]
+    expect(url).toBe(`${API_BASE_URL}/api/x/7/`)
+    expect(init?.method).toBe('DELETE')
+    expect(init?.body).toBeUndefined()
+    expect(init?.credentials).toBe('include')
+    expect(init?.headers).toEqual({ Accept: 'application/json', 'X-CSRFToken': 't' })
+  })
+
+  it('maps errors like the other helpers', async () => {
+    stubFetch(() => Promise.resolve(detailResponse(404, 'Not found.')))
+    await expect(deleteJson('/api/x/7/')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 404,
+      body: { detail: 'Not found.' },
+    })
+
+    stubFetch(() => Promise.reject(new TypeError('Failed to fetch')))
+    await expect(deleteJson('/api/x/7/')).rejects.toBeInstanceOf(NetworkError)
+  })
+})
+
 describe('getJson', () => {
+  it('keeps a query string after the trailing slash', async () => {
+    const fetchFn = stubFetch(() => Promise.resolve(jsonResponse({})))
+    await getJson('/api/y/?page=2&from=2026-12-14T00%3A00%3A00%2B01%3A00')
+    expect(fetchFn.mock.calls[0][0]).toBe(
+      `${API_BASE_URL}/api/y/?page=2&from=2026-12-14T00%3A00%3A00%2B01%3A00`,
+    )
+  })
+
   it('passes credentials and headers when asked', async () => {
     const fetchFn = stubFetch(() => Promise.resolve(jsonResponse({})))
     await getJson('/api/y/', { credentials: 'include', headers: { 'X-Test': '1' } })
@@ -138,5 +180,66 @@ describe('getJson', () => {
     await expect(getJson('/api/y/', { signal: controller.signal })).rejects.toMatchObject({
       name: 'AbortError',
     })
+  })
+})
+
+describe('request timeout', () => {
+  it(`fails with TimeoutError after ${String(DEFAULT_TIMEOUT_MS)} ms without a response`, async () => {
+    vi.useFakeTimers()
+    stubFetch(hangingFetch)
+
+    const result = getJson('/api/operations/').catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1)
+    expect(vi.getTimerCount()).toBe(1) // still waiting
+    await vi.advanceTimersByTimeAsync(1)
+
+    const err = await result
+    expect(err).toBeInstanceOf(TimeoutError)
+    expect(err).toBeInstanceOf(NetworkError) // treated as "backend unavailable"
+  })
+})
+
+// Independent of any local .env: the resolver is tested directly, and the module-level
+// value is checked with a stubbed env and a fresh import.
+describe('API base URL', () => {
+  it('defaults to port 8000 on the same host as the page in development', () => {
+    const onIp = { protocol: 'http:', hostname: '127.0.0.1' }
+    const onLocalhost = { protocol: 'http:', hostname: 'localhost' }
+    expect(resolveApiBaseUrl(undefined, true, onIp)).toBe('http://127.0.0.1:8000')
+    expect(resolveApiBaseUrl('  ', true, onLocalhost)).toBe('http://localhost:8000')
+    expect(resolveApiBaseUrl(undefined, true, { protocol: 'https:', hostname: 'dev.test' })).toBe(
+      'https://dev.test:8000',
+    )
+    // Uses the real page location by default (jsdom: localhost).
+    expect(resolveApiBaseUrl(undefined, true)).toBe(devApiBaseUrl(window.location))
+  })
+
+  it('falls back to localhost when there is no page', () => {
+    expect(devApiBaseUrl(undefined)).toBe('http://localhost:8000')
+    expect(resolveApiBaseUrl(undefined, true, { protocol: 'http:', hostname: '' })).toBe(
+      'http://localhost:8000',
+    )
+  })
+
+  it('the configured URL wins over the page host', () => {
+    const onIp = { protocol: 'http:', hostname: '127.0.0.1' }
+    expect(resolveApiBaseUrl('http://localhost:8000', true, onIp)).toBe('http://localhost:8000')
+  })
+
+  it('uses the configured URL without trailing slashes', () => {
+    expect(resolveApiBaseUrl('https://api.example.com//', false)).toBe('https://api.example.com')
+    expect(resolveApiBaseUrl(' https://api.example.com ', true)).toBe('https://api.example.com')
+  })
+
+  it('refuses to fall back to localhost outside development', () => {
+    expect(() => resolveApiBaseUrl(undefined, false)).toThrow(/VITE_API_BASE_URL/)
+    expect(() => resolveApiBaseUrl('', false)).toThrow(/VITE_API_BASE_URL/)
+  })
+
+  it('reads VITE_API_BASE_URL when the module loads', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.com/')
+    vi.resetModules()
+    const client = await import('./client')
+    expect(client.API_BASE_URL).toBe('https://api.example.com')
   })
 })

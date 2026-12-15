@@ -1,4 +1,4 @@
-/* Same card frame as the backend status card (HealthStatus.css), stacked below it. */
+/* Card frame of the guest pages and of the session loading/error state. */
 .auth-card {
   border: 1px solid var(--border);
   border-radius: 8px;

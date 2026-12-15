@@ -20,7 +20,7 @@ export default function LoginPage() {
     validate: validateLogin,
     send: async ({ email, password }) => {
       await login({ email: email.trim(), password })
-      void navigate('/home', { replace: true })
+      void navigate('/calculator', { replace: true })
     },
   })
 

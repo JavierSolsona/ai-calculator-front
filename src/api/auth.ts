@@ -3,16 +3,17 @@ import {
   getJson,
   InvalidResponseError,
   NetworkError,
-  postJson,
   type RequestOptions,
 } from './client'
+import { sendWithCsrf, SESSION_OPTIONS } from './csrf'
+import { isRecord, isStringArray } from './json'
 
-// Contract: tasks/register-login/api-contract.md. Paths keep the trailing slash.
-const CSRF_PATH = '/api/auth/csrf/'
+// Contracts: tasks/register-login/api-contract.md and tasks/calculator/api-contract.md
+// (session/). Paths keep the trailing slash.
 const REGISTER_PATH = '/api/auth/register/'
 const LOGIN_PATH = '/api/auth/login/'
 const LOGOUT_PATH = '/api/auth/logout/'
-const ME_PATH = '/api/auth/me/'
+const SESSION_PATH = '/api/auth/session/'
 
 /** The logged-in user as returned by the backend. Never includes the password. */
 export interface User {
@@ -51,16 +52,8 @@ export const DUPLICATE_EMAIL_MESSAGE = 'An account with this email already exist
 
 const AUTH_FIELDS: readonly AuthField[] = ['name', 'email', 'password']
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string')
-}
-
 /** Checks `{"user": {id, name, email}}`; throws `InvalidResponseError` if it doesn't match. */
-export function parseUserResponse(body: unknown, path = ME_PATH): User {
+export function parseUserResponse(body: unknown, path = LOGIN_PATH): User {
   const user = isRecord(body) ? body.user : undefined
   if (!isRecord(user)) throw new InvalidResponseError(path, 'body has no "user" object')
   const { id, name, email } = user
@@ -73,46 +66,44 @@ export function parseUserResponse(body: unknown, path = ME_PATH): User {
   return { id, name, email }
 }
 
-const AUTH_OPTIONS = { credentials: 'include' } as const
-
-/** Gets a CSRF token (and sets the `csrftoken` cookie). Fetched before every POST, since
- * login and logout rotate it. */
-async function fetchCsrfToken(options: RequestOptions = {}): Promise<string> {
-  const body = await getJson(CSRF_PATH, { ...options, ...AUTH_OPTIONS })
-  const token = isRecord(body) ? body.csrfToken : undefined
-  if (typeof token !== 'string' || token.length === 0) {
-    throw new InvalidResponseError(CSRF_PATH, 'csrfToken must be a non-empty string')
-  }
-  return token
-}
-
-async function postWithCsrf(path: string, body: unknown, options: RequestOptions) {
-  const token = await fetchCsrfToken(options)
-  return postJson(path, body, {
-    ...options,
-    ...AUTH_OPTIONS,
-    headers: { ...options.headers, 'X-CSRFToken': token },
-  })
-}
-
 /** Creates an account. Does not log the user in. */
 export async function register(input: RegisterInput, options: RequestOptions = {}): Promise<User> {
-  return parseUserResponse(await postWithCsrf(REGISTER_PATH, input, options), REGISTER_PATH)
+  return parseUserResponse(await sendWithCsrf('POST', REGISTER_PATH, input, options), REGISTER_PATH)
 }
 
 /** Starts a session (sets the `sessionid` cookie). */
 export async function login(input: LoginInput, options: RequestOptions = {}): Promise<User> {
-  return parseUserResponse(await postWithCsrf(LOGIN_PATH, input, options), LOGIN_PATH)
+  return parseUserResponse(await sendWithCsrf('POST', LOGIN_PATH, input, options), LOGIN_PATH)
 }
 
 /** Ends the session. Resolves on 204; a 401 (already logged out) is an `ApiError`. */
 export async function logout(options: RequestOptions = {}): Promise<void> {
-  await postWithCsrf(LOGOUT_PATH, undefined, options)
+  await sendWithCsrf('POST', LOGOUT_PATH, undefined, options)
 }
 
-/** The logged-in user; `ApiError` 401 when there is no session. */
-export async function fetchCurrentUser(options: RequestOptions = {}): Promise<User> {
-  return parseUserResponse(await getJson(ME_PATH, { ...options, ...AUTH_OPTIONS }))
+/**
+ * Checks `{"authenticated": true, "user": {…}}` or `{"authenticated": false, "user": null}`.
+ * Any other combination throws `InvalidResponseError`.
+ */
+export function parseSessionResponse(body: unknown): User | null {
+  if (!isRecord(body) || typeof body.authenticated !== 'boolean') {
+    throw new InvalidResponseError(SESSION_PATH, '"authenticated" must be a boolean')
+  }
+  if (!body.authenticated) {
+    if (body.user !== null) {
+      throw new InvalidResponseError(SESSION_PATH, '"user" must be null when not authenticated')
+    }
+    return null
+  }
+  return parseUserResponse(body, SESSION_PATH)
+}
+
+/**
+ * The logged-in user, or `null` without a session. `GET /api/auth/session/` answers 200 in
+ * both cases, so a logged-out visit logs no 401 in the browser console.
+ */
+export async function fetchSession(options: RequestOptions = {}): Promise<User | null> {
+  return parseSessionResponse(await getJson(SESSION_PATH, { ...options, ...SESSION_OPTIONS }))
 }
 
 function throttledMessage(seconds: number | undefined): string {

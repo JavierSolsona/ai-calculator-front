@@ -1,0 +1,213 @@
+import { ApiError, getJson, InvalidResponseError, type RequestOptions } from './client'
+import { sendWithCsrf, SESSION_OPTIONS } from './csrf'
+import { isRecord, isStringArray } from './json'
+
+// Contract: tasks/calculator/api-contract.md. Paths keep the trailing slash.
+const OPERATIONS_PATH = '/api/operations/'
+
+export type Operator = '+' | '-' | '*' | '/'
+
+const OPERATORS: readonly string[] = ['+', '-', '*', '/'] satisfies Operator[]
+
+/** One stored operation. Decimals are strings in plain notation (e.g. `"3.3333333333"`). */
+export interface Operation {
+  id: number
+  operand_a: string
+  operator: Operator
+  operand_b: string
+  result: string
+  /** ISO 8601 in UTC. */
+  created_at: string
+}
+
+export interface OperationInput {
+  operand_a: string
+  operator: Operator
+  operand_b: string
+}
+
+export interface OperationsPage {
+  operations: Operation[]
+  count: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
+interface ListQuery {
+  page: number
+  pageSize: number
+  /** Inclusive lower bound on `created_at`. */
+  from?: Date
+  /** Exclusive upper bound on `created_at`. */
+  to?: Date
+}
+
+/** How an operator is shown to the user. */
+export const OPERATOR_SYMBOLS: Record<Operator, string> = {
+  '+': '+',
+  '-': '−',
+  '*': '×',
+  '/': '÷',
+}
+
+/** `10 ÷ 3`, as shown in the calculator and the history table. */
+export function formatExpression(op: Pick<Operation, 'operand_a' | 'operator' | 'operand_b'>) {
+  return `${op.operand_a} ${OPERATOR_SYMBOLS[op.operator]} ${op.operand_b}`
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+/** Checks one Operation object; throws `InvalidResponseError` if it doesn't match. */
+function parseOperation(value: unknown, path: string): Operation {
+  if (!isRecord(value)) throw new InvalidResponseError(path, 'operation must be an object')
+  const { id, operand_a, operator, operand_b, result, created_at } = value
+  if (typeof id !== 'number' || !Number.isInteger(id)) {
+    throw new InvalidResponseError(path, 'operation.id must be an integer')
+  }
+  if (typeof operator !== 'string' || !OPERATORS.includes(operator)) {
+    throw new InvalidResponseError(path, 'operation.operator must be one of + - * /')
+  }
+  if (
+    typeof operand_a !== 'string' ||
+    typeof operand_b !== 'string' ||
+    typeof result !== 'string'
+  ) {
+    throw new InvalidResponseError(path, 'operands and result must be strings')
+  }
+  if (typeof created_at !== 'string' || Number.isNaN(Date.parse(created_at))) {
+    throw new InvalidResponseError(path, 'operation.created_at must be a date-time string')
+  }
+  return { id, operand_a, operator: operator as Operator, operand_b, result, created_at }
+}
+
+/** Checks `{"operation": Operation}` (POST 201). */
+export function parseOperationResponse(body: unknown): Operation {
+  if (!isRecord(body)) throw new InvalidResponseError(OPERATIONS_PATH, 'body must be an object')
+  return parseOperation(body.operation, OPERATIONS_PATH)
+}
+
+/** Checks the paginated list `{"operations": [...], "count", "page", "page_size", "total_pages"}`. */
+export function parseOperationsPage(body: unknown): OperationsPage {
+  if (!isRecord(body) || !Array.isArray(body.operations)) {
+    throw new InvalidResponseError(OPERATIONS_PATH, 'body has no "operations" array')
+  }
+  const { count, page, page_size, total_pages } = body
+  if (
+    !isNonNegativeInteger(count) ||
+    !isNonNegativeInteger(page) ||
+    !isNonNegativeInteger(page_size) ||
+    !isNonNegativeInteger(total_pages)
+  ) {
+    throw new InvalidResponseError(
+      OPERATIONS_PATH,
+      'count, page, page_size and total_pages must be non-negative integers',
+    )
+  }
+  return {
+    operations: body.operations.map((op) => parseOperation(op, OPERATIONS_PATH)),
+    count,
+    page,
+    pageSize: page_size,
+    totalPages: total_pages,
+  }
+}
+
+const pad = (n: number, width = 2) => String(n).padStart(width, '0')
+
+/**
+ * ISO 8601 in the **local** time zone with its offset, e.g. `2026-12-14T00:00:00+01:00`
+ * (`toISOString()` would give the same instant in UTC). Seconds precision.
+ */
+export function toLocalIsoString(date: Date): string {
+  const offset = -date.getTimezoneOffset()
+  const sign = offset >= 0 ? '+' : '-'
+  const abs = Math.abs(offset)
+  return (
+    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  )
+}
+
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** Local midnight of a `YYYY-MM-DD` date plus `addDays`, or `null` if it is not a real date. */
+function localMidnight(value: string, addDays = 0): Date | null {
+  const match = DATE_RE.exec(value)
+  if (!match) return null
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const date = new Date(year, month - 1, day)
+  // `new Date` rolls invalid dates over (2026-02-30 → March 2); reject those.
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return null
+  }
+  if (addDays) date.setDate(date.getDate() + addDays)
+  return date
+}
+
+/** True for a `YYYY-MM-DD` string that is a real calendar date. */
+export function isValidDate(value: string): boolean {
+  return localMidnight(value) !== null
+}
+
+/** Today as `YYYY-MM-DD` in the local time zone (for the date inputs' `max`). */
+export function todayString(now = new Date()): string {
+  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/**
+ * Turns date-input values (`YYYY-MM-DD`, both days inclusive) into the API's half-open
+ * interval of **local** days: `[fromDate 00:00, (toDate + 1 day) 00:00)`. A single day is
+ * `dayRange(d, d)`. A missing or invalid bound is left open (`undefined`).
+ */
+export function dayRange(fromDate?: string, toDate?: string): { from?: Date; to?: Date } {
+  return {
+    from: fromDate ? (localMidnight(fromDate) ?? undefined) : undefined,
+    to: toDate ? (localMidnight(toDate, 1) ?? undefined) : undefined,
+  }
+}
+
+/** The current user's non-deleted operations, newest first, one page at a time. */
+export async function listOperations(
+  { page, pageSize, from, to }: ListQuery,
+  options: RequestOptions = {},
+): Promise<OperationsPage> {
+  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+  // URLSearchParams encodes the offset's "+" as %2B, which the backend requires.
+  if (from) params.set('from', toLocalIsoString(from))
+  if (to) params.set('to', toLocalIsoString(to))
+  const body = await getJson(`${OPERATIONS_PATH}?${params.toString()}`, {
+    ...options,
+    ...SESSION_OPTIONS,
+  })
+  return parseOperationsPage(body)
+}
+
+/** Computes and stores an operation; the result comes from the backend. */
+export async function createOperation(
+  input: OperationInput,
+  options: RequestOptions = {},
+): Promise<Operation> {
+  // Only the contract fields; operands stay strings (no float rounding on the way).
+  const { operand_a, operator, operand_b } = input
+  const body: OperationInput = { operand_a, operator, operand_b }
+  return parseOperationResponse(await sendWithCsrf('POST', OPERATIONS_PATH, body, options))
+}
+
+/** Soft-deletes one operation. A 404 (already gone, or not the user's) is an `ApiError`. */
+export async function deleteOperation(id: number, options: RequestOptions = {}): Promise<void> {
+  await sendWithCsrf('DELETE', `${OPERATIONS_PATH}${String(id)}/`, undefined, options)
+}
+
+/**
+ * Validation messages from a DRF 400 body (`{"operand_b": ["Cannot divide by zero."]}`,
+ * `{"non_field_errors": [...]}`, `{"from": [...]}`), joined in body order. Empty when the
+ * error is not a 400 with field messages.
+ */
+export function validationMessages(error: unknown): string[] {
+  if (!(error instanceof ApiError) || error.status !== 400 || !isRecord(error.body)) return []
+  return Object.values(error.body).flatMap((messages) => (isStringArray(messages) ? messages : []))
+}

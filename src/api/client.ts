@@ -125,10 +125,10 @@ function parseRetryAfter(res: Response): number | undefined {
 
 /**
  * Sends one request and returns the parsed JSON body (`undefined` for 204 No Content).
- * Shared by `getJson` and `postJson`: timeout, caller abort and error mapping.
+ * Shared by `getJson`, `postJson` and `deleteJson`: timeout, caller abort and error mapping.
  */
 async function request(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body: string | undefined,
   { signal, timeoutMs = DEFAULT_TIMEOUT_MS, credentials, headers }: RequestOptions,
@@ -158,7 +158,7 @@ async function request(
     signal: controller.signal,
   }
   if (body !== undefined) init.body = body
-  // Only set when asked for, so endpoints like health keep the browser default.
+  // Only set when asked for, so public endpoints keep the browser default.
   if (credentials) init.credentials = credentials
 
   try {
@@ -206,8 +206,9 @@ async function request(
 
 /**
  * GET a JSON resource from the backend.
- * Paths must include the trailing slash (e.g. `/api/health/`); the backend
- * redirects slash-less URLs. Non-JSON error bodies (e.g. Django's HTML 404) are never parsed.
+ * Paths must include the trailing slash (e.g. `/api/auth/session/`); the backend
+ * redirects slash-less URLs. A query string goes after the slash (`/api/operations/?page=2`).
+ * Non-JSON error bodies (e.g. Django's HTML 404) are never parsed.
  * The result is unvalidated JSON: endpoint modules must check its shape.
  */
 export function getJson(path: string, options: RequestOptions = {}): Promise<unknown> {
@@ -224,4 +225,12 @@ export function postJson(
   options: RequestOptions = {},
 ): Promise<unknown> {
   return request('POST', path, body === undefined ? undefined : JSON.stringify(body), options)
+}
+
+/**
+ * DELETE a resource (no request body). Returns `undefined` for 204 No Content, otherwise the
+ * unvalidated JSON response. Same path rules and error mapping as `getJson`.
+ */
+export function deleteJson(path: string, options: RequestOptions = {}): Promise<unknown> {
+  return request('DELETE', path, undefined, options)
 }

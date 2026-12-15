@@ -1,43 +1,84 @@
 import { describe, it, expect } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
-import { callsTo, pathsCalled, stubRoutes } from './test/fetchMock'
-import { renderApp } from './test/renderApp'
+import userEvent from '@testing-library/user-event'
+import {
+  detailResponse,
+  jsonResponse,
+  OPERATIONS,
+  pageBody,
+  pathsCalled,
+  SESSION,
+  sessionResponse,
+  stubRoutes,
+} from './test/fetchMock'
+import { renderApp, renderGuestPage } from './test/renderApp'
 
-describe('App', () => {
-  it('renders the app shell with backend status and the login form at /', async () => {
+const loggedIn = {
+  [SESSION]: () => sessionResponse(),
+  [OPERATIONS]: () => jsonResponse(pageBody([])),
+}
+
+describe('App routing and GuestOnly', () => {
+  it('/ shows the login form after one session check, with no health or me/ call', async () => {
     const fetchFn = stubRoutes()
     renderApp('/')
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI Calculator' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: 'Log in' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/connected/i))
-    // Loading a page calls only the health endpoint (CSRF is fetched on submit).
-    expect(pathsCalled(fetchFn)).toEqual(['/api/health/'])
+    // The form does not flash while the session is checked.
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument()
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Log in' })).toBeInTheDocument()
+    expect(pathsCalled(fetchFn)).toEqual([SESSION])
+    expect(screen.queryByText(/backend status/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it.each(['/register', '/unknown/page'])('routes %s', (path) => {
+  it.each(['/register', '/unknown/page'])('routes %s for a guest', async (path) => {
     stubRoutes()
-    renderApp(path)
+    await renderGuestPage(path)
     const expected = path === '/register' ? 'Create an account' : 'Log in'
     expect(screen.getByRole('heading', { level: 2, name: expected })).toBeInTheDocument()
   })
 
-  it('links between login and register', async () => {
-    stubRoutes()
+  it.each(['/', '/login', '/register'])(
+    '%s redirects a logged-in user to /calculator',
+    async (path) => {
+      stubRoutes(loggedIn)
+      renderApp(path)
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Calculator' }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('/home redirects to /calculator', async () => {
+    stubRoutes(loggedIn)
+    renderApp('/home')
+    expect(await screen.findByRole('heading', { level: 2, name: 'Calculator' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 500', () => detailResponse(500, 'Boom.')],
+    ['a malformed answer', () => jsonResponse({ authenticated: 'yes' })],
+  ])('shows the login form when the session check fails (%s)', async (_label, handler) => {
+    stubRoutes({ [SESSION]: handler })
     renderApp('/login')
-    screen.getByRole('link', { name: 'Create one' }).click()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Log in' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled()
+  })
+
+  it('links between login and register without checking the session again', async () => {
+    const fetchFn = stubRoutes()
+    await renderGuestPage('/login')
+    await userEvent.click(screen.getByRole('link', { name: 'Create one' }))
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Create an account' }),
     ).toBeInTheDocument()
-    screen.getByRole('link', { name: 'Log in' }).click()
+    await userEvent.click(screen.getByRole('link', { name: 'Log in' }))
     expect(await screen.findByRole('heading', { level: 2, name: 'Log in' })).toBeInTheDocument()
-  })
-
-  it('health keeps sending no credentials', async () => {
-    const fetchFn = stubRoutes()
-    renderApp('/login')
-    await waitFor(() => expect(callsTo(fetchFn, '/api/health/')).toHaveLength(1))
-    expect(callsTo(fetchFn, '/api/health/')[0][1]?.credentials).toBeUndefined()
+    await waitFor(() => expect(pathsCalled(fetchFn)).toEqual([SESSION]))
   })
 })

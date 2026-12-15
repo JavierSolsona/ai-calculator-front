@@ -4,13 +4,59 @@ React 19 + TypeScript + Vite frontend for the AI Calculator. Backend: `ai-calcul
 
 ## Pages
 
-Every page shows the app shell (the `AI Calculator` heading and the backend status card).
+| Route         | Page                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `/login`      | Log in with email + password, then go to `/calculator`. `/` and unknown routes redirect here |
+| `/register`   | Create an account (name, email, password), then go to `/login` with a success message        |
+| `/calculator` | Two-number calculator (`+ − × ÷`). The home page after login                                 |
+| `/history`    | Table of the user's stored operations: pagination, date filter, delete with confirmation     |
+| `/home`       | Old link: redirects to `/calculator`                                                         |
 
-| Route       | Page                                                                                   |
-| ----------- | -------------------------------------------------------------------------------------- |
-| `/login`    | Log in with email + password, then go to `/home`. `/` and unknown routes redirect here |
-| `/register` | Create an account (name, email, password), then go to `/login` with a success message  |
-| `/home`     | The logged-in user's name and a **Log out** button. Without a session, go to `/login`  |
+Session handling:
+
+- Every guest or logged-in page checks the session once on mount with
+  `GET /api/auth/session/`. It answers 200 whether or not the user is logged in, so a logged-out
+  visit logs no 401 in the browser console. There is no frontend session cache.
+- A logged-in user who opens `/login`, `/register` or `/` goes to `/calculator`. If the check
+  fails (backend unreachable, 5xx, malformed answer), the guest page is shown anyway, so nobody
+  is blocked from logging in.
+- Without a session, `/calculator` and `/history` go to `/login`. If the check fails there, the
+  page shows the error with **Retry**. A 401 from an operations request (the session ended
+  while using the page) also goes to `/login`.
+
+Logged-in pages share a **side panel** (`src/components/AppLayout.tsx`): links to Calculator and
+History (the current one has `aria-current="page"`), the user's name and **Log out**. At MUI's
+`md` breakpoint (900px) and above it is always visible; below, a menu button in the top bar
+opens it as a drawer, which closes on navigation. Moving between Calculator and History does not
+check the session again.
+
+Calculator (`src/pages/CalculatorPage.tsx`):
+
+- Enter a number, an operator, a second number and press `=`. The backend computes, stores
+  (`POST /api/operations/`) and returns the result, which is shown. Pressing an operator after
+  a result uses that result as the first number; a digit starts a new operation.
+- Input is limited to the backend's 15 integer digits and 10 decimals. `=` with a missing number
+  or operator sends nothing. All keys are disabled and the display shows "Calculating…" while
+  the request runs.
+- A failed operation is not stored. The reason (e.g. "Cannot divide by zero.") appears inline
+  and in the pop-up. When the server does not answer, the message says the operation was not
+  saved and the pop-up offers **Retry**, which sends the same operation again.
+
+History (`src/pages/HistoryPage.tsx`):
+
+- Columns Date (local time), Operation, Result and Actions; newest first; 10, 25 or 50 rows per
+  page (server-side pagination). A stale page number ("Invalid page.") resets to page 1.
+- Date filter with date-only inputs. With **Date range** unchecked, one **Date** field filters
+  one day; checked, **From** and **To** filter a range, both days inclusive. Days are the user's
+  local days: the frontend sends `from` = first day 00:00 and `to` = the day after the last day
+  00:00, with the local UTC offset (`dayRange()` in `src/api/operations.ts`). Empty or reversed
+  dates are reported inline without a request.
+- Page, rows per page and filter live in the URL (`?page=2&page_size=25&date=2026-12-14`, or
+  `?from=2026-12-01&to=2026-12-14`), so reload and back/forward keep the view. Invalid values
+  in the URL are ignored.
+- **Delete** opens a confirmation dialog. Cancel (or Escape) changes nothing. Confirm
+  soft-deletes the operation (`DELETE /api/operations/{id}/`), shows "Operation deleted." and
+  reloads the page (the previous page if it was the last row). A 404 counts as already deleted.
 
 Form rules (same as the backend, which stays authoritative):
 
@@ -91,8 +137,8 @@ docker compose down         # stop
   Compose reads). A value in `.env.local` is ignored in the container (the compose file always
   passes the variable, blank by default); it only applies to `pnpm dev` on the host.
 - The backend is not part of this compose file: start it with `docker compose up --build` in
-  `ai-calculator-back` (it has its own compose with PostgreSQL). Without it the app shows
-  "Backend unavailable" with Retry.
+  `ai-calculator-back` (it has its own compose with PostgreSQL). Without it the login page still
+  shows, and logging in reports that the server could not be reached.
 - The container publishes port 5173, the same as `pnpm dev` on the host: run one or the other.
 - On Docker Desktop (macOS/Windows), file change events may not reach the container; if hot
   reload does not trigger there, file watching needs polling (`server.watch.usePolling` in
@@ -162,22 +208,40 @@ cookie works. If it is set to another host name, the live auth tests fail with a
 `e2e/auth.live.spec.ts` first checks that the API host matches the page host and that
 `GET csrf/` sets a cookie the page can see, and fails with a clear message if not.
 
-- `pnpm test:e2e` (project `chromium`): backend mocked, so no Django needed.
-  - `e2e/health.spec.ts`: connected, unavailable + retry, HTTP-error states, no console errors.
-  - `e2e/robustness.spec.ts`: hung-backend timeout, malformed 200 responses, focus after Retry.
+- `pnpm test:e2e` (project `chromium`): backend mocked (`e2e/mocks.ts`), so no Django needed.
   - `e2e/auth.spec.ts`: register (inline errors with no request, success, duplicate email),
-    login (success to `/home`, 401, unreachable backend + Retry, 429 wait time), logout, the
-    `/home` redirect without a session, and `/` loading with only the health call.
-  - `e2e/mobile.spec.ts`: 375px phone layout (no sideways scroll, card fits, status text wraps
-    naturally, Retry is tappable and uses the page font; login, register and home forms and the
-    pop-up fit, with 24px+ targets).
+    login (success to `/calculator`, 401, unreachable backend + Retry, 429 wait time), logout
+    from the panel, `/home` redirects, and `/` loading with only the session call and no
+    console errors.
+  - `e2e/session.spec.ts`: logged out, `/`, `/login`, `/register`, `/calculator` and `/history`
+    log no console errors; logged in, the guest pages redirect to `/calculator`; an unreachable
+    session check still shows the login form, and shows Retry on a protected page; no health or
+    `me/` calls.
+  - `e2e/calculator.spec.ts`: login lands on `/calculator` with the panel, `12 × 3` request
+    body and CSRF header, division by zero feedback, unreachable backend + Retry, panel
+    navigation, guest-page redirects.
+  - `e2e/history.spec.ts`: table, pagination and rows per page, single-date and range filters
+    (date-only inputs, local-day bounds, reload keeps the filter), From > To error without a
+    request, empty states, delete (Cancel, Confirm with CSRF, failure keeps the row).
+  - `e2e/robustness.spec.ts`: hung-backend timeout, malformed and HTML 200 responses, focus
+    after Retry (History load and session check).
+  - `e2e/mobile.spec.ts`: 375px phone layout (no sideways scroll; the panel opens from the menu
+    button and closes on navigation; calculator keys, History filters, table and the delete
+    dialog fit with 24px+ targets; History Retry uses the page font; login and register forms
+    and the pop-up fit).
 - `pnpm test:e2e:live` (project `live`): `e2e/*.live.spec.ts` against the real Django backend on
   `127.0.0.1:8000`, checking the full path including CORS, CSRF and the session cookie. Start
   the backend first (`docker compose up` in `ai-calculator-back`, or
-  `uv run python manage.py runserver 127.0.0.1:8000`).
-  - `e2e/auth.live.spec.ts` registers a new `e2e-<timestamp>@example.com` user on every run and
-    never deletes it. Each run makes 2 register calls and 1 login call; the backend allows 20
-    registrations per hour per IP by default (`AUTH_REGISTER_THROTTLE_RATE`).
+  `uv run python manage.py runserver 127.0.0.1:8000`), with its migrations applied.
+  - `e2e/auth.live.spec.ts`: no console errors on a logged-out `/login`; register, log in to
+    `/calculator`, reload, guest pages redirect while logged in, log out from the panel,
+    duplicate email.
+  - `e2e/calculator.live.spec.ts`: `7 + 5` stored, `8 ÷ 0` rejected and not stored, History
+    row, single-date and range filters, reload, delete (Cancel, then Confirm), stays deleted
+    after reload, log out.
+  - Each run registers new `e2e-…@example.com` users and never deletes them: 3 register calls
+    and 2 login calls per run. The backend allows 20 registrations per hour per IP by default
+    (`AUTH_REGISTER_THROTTLE_RATE`).
 
 Failure screenshots and traces go to `test-results/` (gitignored).
 
@@ -185,23 +249,31 @@ Failure screenshots and traces go to `test-results/` (gitignored).
 
 ```
 src/
-  api/          typed fetch wrapper (client.ts) and endpoint modules (health.ts, auth.ts)
+  api/          typed fetch wrapper (client.ts), CSRF helper (csrf.ts) and endpoint modules
+                (auth.ts, operations.ts)
   auth/         client-side form validation (same rules as the backend)
-  hooks/        data and form hooks (useHealthCheck, useCurrentUser, useAuthForm, useNotify)
-  components/   UI components with co-located CSS and tests (HealthStatus, NotificationProvider)
-  pages/        route pages (LoginPage, RegisterPage, HomePage) with co-located tests
+  history/      History URL params (page, page size, date filter)
+  hooks/        data and form hooks (useSession, useOperations, useAuthForm, useNotify, …)
+  components/   UI components with co-located CSS and tests (AppLayout, GuestOnly,
+                HistoryFilter, DeleteOperationDialog, NotificationProvider)
+  pages/        route pages (LoginPage, RegisterPage, CalculatorPage, HistoryPage) with tests
   test/         test setup, fetch mocks and renderApp
-e2e/            Playwright end-to-end tests
+e2e/            Playwright end-to-end tests (mocks.ts: shared mocked backend)
 ```
 
 ## API client behaviour (`src/api/client.ts`)
 
-- `getJson(path, options)` and `postJson(path, body?, options)`. `postJson` sends
-  `Content-Type: application/json` only when there is a body.
-- API paths always include the trailing slash (`/api/health/`).
-- `credentials` is only sent when asked for. Health sends none; every `/api/auth/` call uses
-  `credentials: 'include'`, and every auth POST first gets a fresh CSRF token from
-  `GET /api/auth/csrf/` and sends it as `X-CSRFToken` (login and logout rotate it).
+- `getJson(path, options)`, `postJson(path, body?, options)` and `deleteJson(path, options)`.
+  `postJson` sends `Content-Type: application/json` only when there is a body.
+- API paths always include the trailing slash, with any query string after it
+  (`/api/operations/?page=2`). Query strings are built with `URLSearchParams`, which encodes the
+  `+` of a UTC offset as `%2B` (required by the backend).
+- `credentials` is only sent when asked for. Every `/api/auth/` and `/api/operations/` call uses
+  `credentials: 'include'`, and every POST or DELETE goes through `sendWithCsrf` (`csrf.ts`),
+  which first gets a fresh CSRF token from `GET /api/auth/csrf/` and sends it as `X-CSRFToken`
+  (login and logout rotate it).
+- The frontend does not call `GET /api/health/` (the backend keeps it for its Docker
+  healthcheck) or `GET /api/auth/me/` (the session check uses `GET /api/auth/session/`).
 - Non-2xx responses raise `ApiError` with the status code. A JSON error body (DRF's
   `{"field": [...]}` or `{"detail": "..."}`) is parsed into `ApiError.body`; other bodies, such
   as Django's HTML error pages, are never parsed. A numeric `Retry-After` header is read into
@@ -210,9 +282,10 @@ e2e/            Playwright end-to-end tests
 - A 204 response resolves to `undefined`.
 - If the backend is unreachable or the request is blocked by CORS, it raises `NetworkError`.
 - If there's no response within 10 s (`DEFAULT_TIMEOUT_MS`, or `timeoutMs` per call), it raises
-  `TimeoutError`, a kind of `NetworkError`. The UI shows "Backend unavailable" with Retry.
+  `TimeoutError`, a kind of `NetworkError`. The UI says the server could not be reached and
+  offers Retry.
 - A 2xx body that isn't JSON raises `InvalidResponseError`. Endpoint modules check the JSON shape
-  (see `parseHealthResponse`) and raise the same error on a mismatch.
+  (see `parseSessionResponse` and `parseOperationsPage`) and raise the same error on a mismatch.
 
 The dev server binds `127.0.0.1:5173`, so both `http://localhost:5173` and
 `http://127.0.0.1:5173` work (both are in the backend's CORS allow-list).

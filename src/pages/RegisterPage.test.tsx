@@ -12,7 +12,7 @@ import {
   stubRoutes,
   USER_OK,
 } from '../test/fetchMock'
-import { renderApp } from '../test/renderApp'
+import { renderGuestPage } from '../test/renderApp'
 
 const REGISTER = '/api/auth/register/'
 const PASSWORD = 'Correct-Horse-Battery-42'
@@ -39,7 +39,7 @@ function snackbar() {
 describe('RegisterPage', () => {
   it('shows each error under its field and sends nothing', async () => {
     const fetchFn = stubRoutes()
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     await fillAndSubmit({ name: 'ab', email: 'not-an-email', password: 'short' })
 
@@ -57,9 +57,9 @@ describe('RegisterPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shows the password rule as helper text', () => {
+  it('shows the password rule as helper text', async () => {
     stubRoutes()
-    renderApp('/register')
+    await renderGuestPage('/register')
     expect(screen.getByLabelText(/password/i)).toHaveAccessibleDescription('At least 16 characters')
   })
 
@@ -67,7 +67,7 @@ describe('RegisterPage', () => {
     const fetchFn = stubRoutes({
       [REGISTER]: () => jsonResponse({ user: USER_OK }, 201),
     })
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     await fillAndSubmit()
 
@@ -93,7 +93,7 @@ describe('RegisterPage', () => {
           400,
         ),
     })
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     await fillAndSubmit()
 
@@ -114,7 +114,7 @@ describe('RegisterPage', () => {
           'Retry-After': '1800',
         }),
     })
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     await fillAndSubmit()
 
@@ -131,7 +131,7 @@ describe('RegisterPage', () => {
         return jsonResponse({ email: [DUPLICATE_EMAIL_MESSAGE] }, 400)
       },
     })
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     const user = await fillAndSubmit()
     await waitFor(() => expect(snackbar()).toHaveTextContent(/could not reach the server/i))
@@ -148,7 +148,7 @@ describe('RegisterPage', () => {
     const fetchFn = stubRoutes({
       [REGISTER]: () => Promise.reject(new TypeError('Failed to fetch')),
     })
-    renderApp('/register')
+    await renderGuestPage('/register')
 
     const user = await fillAndSubmit()
     await waitFor(() => expect(snackbar()).toHaveTextContent(/could not reach the server/i))
