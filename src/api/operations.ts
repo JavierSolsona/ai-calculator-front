@@ -51,8 +51,11 @@ export const OPERATOR_SYMBOLS: Record<Operator, string> = {
   '/': '÷',
 }
 
-/** A binary operator: always surrounded by single spaces in the canonical form. */
-const BINARY_OPERATOR = /(?<= )[-*/](?= )/g
+/**
+ * A binary operator: always surrounded by single spaces in the canonical form. No
+ * lookbehind, which Safari only supports from 16.4.
+ */
+const BINARY_OPERATOR = / ([-*/]) /g
 
 /**
  * `(7 + 5) × 2 − 4 ÷ 2`, as shown in the calculator and the history table. Only binary
@@ -60,7 +63,10 @@ const BINARY_OPERATOR = /(?<= )[-*/](?= )/g
  * (`5 - -2` → `5 − -2`).
  */
 export function formatExpression(expression: string): string {
-  return expression.replace(BINARY_OPERATOR, (op) => OPERATOR_SYMBOLS[op as Operator])
+  return expression.replace(
+    BINARY_OPERATOR,
+    (_match, op: string) => ` ${OPERATOR_SYMBOLS[op as Operator]} `,
+  )
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
