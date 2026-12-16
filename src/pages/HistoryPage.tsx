@@ -39,7 +39,7 @@ function formatCreatedAt(createdAt: string): string {
   return dateFormat.format(new Date(createdAt))
 }
 
-const describeOperation = (op: Operation) => `${formatExpression(op)} = ${op.result}`
+const describeOperation = (op: Operation) => `${formatExpression(op.expression)} = ${op.result}`
 
 /**
  * The user's stored operations: a paginated table (newest first) with a date filter and
@@ -203,7 +203,9 @@ export default function HistoryPage() {
                     <TableCell>
                       <time dateTime={op.created_at}>{formatCreatedAt(op.created_at)}</time>
                     </TableCell>
-                    <TableCell className="history__number">{formatExpression(op)}</TableCell>
+                    <TableCell className="history__number">
+                      {formatExpression(op.expression)}
+                    </TableCell>
                     <TableCell className="history__number">{op.result}</TableCell>
                     <TableCell>
                       <Button

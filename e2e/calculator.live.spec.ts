@@ -9,7 +9,8 @@ const PASSWORD = 'Live-E2E-Password-Strong-91'
 const LONG = { timeout: 10_000 }
 
 const snackbar = (page: Page) => page.locator('.notification')
-const display = (page: Page) => page.getByRole('status')
+/** The display `<output>` (the hint line under it is a second `status` region). */
+const display = (page: Page) => page.locator('output.calc__display')
 const table = (page: Page) => page.getByRole('table', { name: 'Operations' })
 
 async function press(page: Page, ...names: string[]) {
@@ -72,11 +73,43 @@ test('calculate, review and filter the history, delete, log out', async ({ page 
   await expect(page.locator('#calc-error')).toHaveText('Cannot divide by zero.', LONG)
   await expect(snackbar(page)).toContainText('Cannot divide by zero.')
 
-  // History: only the stored operation.
+  // A zero divisor inside parentheses is caught by the backend too.
+  await press(page, 'Clear', '5', 'Divide', 'Open parenthesis', '2', 'Subtract', '2')
+  await press(page, 'Close parenthesis', 'Equals')
+  await expect(page.locator('#calc-error')).toHaveText('Cannot divide by zero.', LONG)
+
+  // Backend precedence: × before +.
+  await press(page, 'Clear', '2', 'Add', '3', 'Multiply', '4', 'Equals')
+  await expect(display(page)).toContainText('2 + 3 × 4 =', LONG)
+  await expect(display(page).locator('.calc__value')).toHaveText('14')
+
+  // Parentheses and 5 numbers.
+  await press(page, 'Open parenthesis', '7', 'Add', '5', 'Close parenthesis', 'Multiply', '2')
+  await press(page, 'Subtract', '4', 'Divide', '2', 'Equals')
+  await expect(display(page)).toContainText('(7 + 5) × 2 − 4 ÷ 2 =', LONG)
+  await expect(display(page).locator('.calc__value')).toHaveText('22')
+
+  // History: only the stored operations, newest first.
   const panel = page.getByRole('navigation', { name: 'Main' })
   await panel.getByRole('link', { name: 'History' }).click()
   await expect(page).toHaveURL(/\/history$/)
   const rows = table(page).getByRole('row')
+  await expect(rows).toHaveCount(4, LONG) // header + three rows
+  await expect(rows.nth(1)).toContainText('(7 + 5) × 2 − 4 ÷ 2')
+  await expect(rows.nth(1)).toContainText('22')
+  await expect(rows.nth(2)).toContainText('2 + 3 × 4')
+  await expect(rows.nth(2)).toContainText('14')
+  await expect(rows.nth(3)).toContainText('7 + 5')
+  await expect(rows.nth(3)).toContainText('12')
+
+  // Clean up the two expression rows; the rest of the flow works with the 7 + 5 row.
+  const dialog = page.getByRole('dialog', { name: 'Delete operation?' })
+  for (const label of ['Delete (7 + 5) × 2 − 4 ÷ 2 = 22', 'Delete 2 + 3 × 4 = 14']) {
+    await page.getByRole('button', { name: label }).click()
+    await expect(dialog).toContainText(label.replace(/^Delete /, ''))
+    await dialog.getByRole('button', { name: 'Delete' }).click()
+    await expect(dialog).toBeHidden(LONG)
+  }
   await expect(rows).toHaveCount(2, LONG) // header + one row
   await expect(rows.nth(1)).toContainText('7 + 5')
   await expect(rows.nth(1)).toContainText('12')
@@ -106,7 +139,6 @@ test('calculate, review and filter the history, delete, log out', async ({ page 
   // Delete: Cancel first (nothing changes), then confirm.
   const deleteButton = page.getByRole('button', { name: 'Delete 7 + 5 = 12' })
   await deleteButton.click()
-  const dialog = page.getByRole('dialog', { name: 'Delete operation?' })
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
   await expect(deleteButton).toBeVisible()

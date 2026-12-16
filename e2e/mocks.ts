@@ -1,6 +1,7 @@
 import type { Page, Request, Route } from '@playwright/test'
 
-// Mocked backend for the `chromium` project (contract: tasks/calculator/api-contract.md and
+// Mocked backend for the `chromium` project (contract:
+// tasks/add-calculator-capabilities/api-contract.md, tasks/calculator/api-contract.md and
 // tasks/register-login/api-contract.md). The *.live.spec.ts files use the real backend.
 
 export const USER = { id: 1, name: 'Ada Lovelace', email: 'ada@example.com' }
@@ -8,9 +9,8 @@ export const CSRF_TOKEN = 'e2e-csrf-token'
 
 export interface Operation {
   id: number
-  operand_a: string
-  operator: '+' | '-' | '*' | '/'
-  operand_b: string
+  /** Canonical ASCII form, e.g. `(7 + 5) * 2 - 4 / 2`. */
+  expression: string
   result: string
   created_at: string
 }
@@ -18,9 +18,7 @@ export interface Operation {
 export function operation(overrides: Partial<Operation> = {}): Operation {
   return {
     id: 1,
-    operand_a: '10',
-    operator: '/',
-    operand_b: '3',
+    expression: '10 / 3',
     result: '3.3333333333',
     created_at: '2026-12-14T10:15:30.123456Z',
     ...overrides,

@@ -20,8 +20,8 @@ import { renderApp } from '../test/renderApp'
 type ListHandler = (init: RequestInit | undefined, url: URL) => Response | Promise<Response>
 
 const ROWS = [
-  operation({ id: 3, operand_a: '10', operator: '/', operand_b: '3', result: '3.3333333333' }),
-  operation({ id: 2, operand_a: '2', operator: '*', operand_b: '4', result: '8' }),
+  operation({ id: 3, expression: '10 / 3', result: '3.3333333333' }),
+  operation({ id: 2, expression: '2 * 4', result: '8' }),
 ]
 
 async function renderHistory(path = '/history', list: ListHandler, extra = {}) {
@@ -73,6 +73,22 @@ describe('HistoryPage: table and pagination', () => {
     expect(query?.get('page')).toBe('1')
     expect(query?.get('page_size')).toBe('10')
     expect(query?.has('from')).toBe(false)
+  })
+
+  it('shows multi-operation expressions with display symbols in the row, label and dialog', async () => {
+    const rows = [
+      operation({ id: 5, expression: '(7 + 5) * 2 - 4 / 2', result: '22' }),
+      operation({ id: 4, expression: '5 - -2', result: '7' }),
+    ]
+    const { user } = await renderHistory('/history', () => jsonResponse(pageBody(rows)))
+
+    const cells = within(await table()).getAllByRole('row')
+    expect(cells[1]).toHaveTextContent('(7 + 5) × 2 − 4 ÷ 2')
+    // A unary minus stays a hyphen.
+    expect(cells[2]).toHaveTextContent('5 − -2')
+    await user.click(screen.getByRole('button', { name: 'Delete (7 + 5) × 2 − 4 ÷ 2 = 22' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete operation?' })
+    expect(dialog).toHaveTextContent('(7 + 5) × 2 − 4 ÷ 2 = 22')
   })
 
   it('shows the empty states', async () => {

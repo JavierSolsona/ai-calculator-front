@@ -2,28 +2,28 @@ import { ApiError, getJson, InvalidResponseError, type RequestOptions } from './
 import { sendWithCsrf, SESSION_OPTIONS } from './csrf'
 import { isRecord, isStringArray } from './json'
 
-// Contract: tasks/calculator/api-contract.md. Paths keep the trailing slash.
+// Contract: tasks/add-calculator-capabilities/api-contract.md (Operation object and POST),
+// tasks/calculator/api-contract.md (the rest). Paths keep the trailing slash.
 const OPERATIONS_PATH = '/api/operations/'
 
 export type Operator = '+' | '-' | '*' | '/'
 
-const OPERATORS: readonly string[] = ['+', '-', '*', '/'] satisfies Operator[]
-
 /** One stored operation. Decimals are strings in plain notation (e.g. `"3.3333333333"`). */
 export interface Operation {
   id: number
-  operand_a: string
-  operator: Operator
-  operand_b: string
+  /**
+   * Canonical ASCII expression, e.g. `"(7 + 5) * 2 - 4 / 2"`: one space around each binary
+   * operator, a unary minus attached to its number (`"5 - -2"`).
+   */
+  expression: string
   result: string
   /** ISO 8601 in UTC. */
   created_at: string
 }
 
 export interface OperationInput {
-  operand_a: string
-  operator: Operator
-  operand_b: string
+  /** ASCII expression with 2 to 5 numbers, e.g. `"(2 + 3) * 4"`. */
+  expression: string
 }
 
 export interface OperationsPage {
@@ -51,9 +51,16 @@ export const OPERATOR_SYMBOLS: Record<Operator, string> = {
   '/': '÷',
 }
 
-/** `10 ÷ 3`, as shown in the calculator and the history table. */
-export function formatExpression(op: Pick<Operation, 'operand_a' | 'operator' | 'operand_b'>) {
-  return `${op.operand_a} ${OPERATOR_SYMBOLS[op.operator]} ${op.operand_b}`
+/** A binary operator: always surrounded by single spaces in the canonical form. */
+const BINARY_OPERATOR = /(?<= )[-*/](?= )/g
+
+/**
+ * `(7 + 5) × 2 − 4 ÷ 2`, as shown in the calculator and the history table. Only binary
+ * operators get display symbols; a unary minus stays a hyphen, as in results
+ * (`5 - -2` → `5 − -2`).
+ */
+export function formatExpression(expression: string): string {
+  return expression.replace(BINARY_OPERATOR, (op) => OPERATOR_SYMBOLS[op as Operator])
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -63,24 +70,20 @@ function isNonNegativeInteger(value: unknown): value is number {
 /** Checks one Operation object; throws `InvalidResponseError` if it doesn't match. */
 function parseOperation(value: unknown, path: string): Operation {
   if (!isRecord(value)) throw new InvalidResponseError(path, 'operation must be an object')
-  const { id, operand_a, operator, operand_b, result, created_at } = value
+  const { id, expression, result, created_at } = value
   if (typeof id !== 'number' || !Number.isInteger(id)) {
     throw new InvalidResponseError(path, 'operation.id must be an integer')
   }
-  if (typeof operator !== 'string' || !OPERATORS.includes(operator)) {
-    throw new InvalidResponseError(path, 'operation.operator must be one of + - * /')
+  if (typeof expression !== 'string' || expression === '') {
+    throw new InvalidResponseError(path, 'operation.expression must be a non-empty string')
   }
-  if (
-    typeof operand_a !== 'string' ||
-    typeof operand_b !== 'string' ||
-    typeof result !== 'string'
-  ) {
-    throw new InvalidResponseError(path, 'operands and result must be strings')
+  if (typeof result !== 'string') {
+    throw new InvalidResponseError(path, 'operation.result must be a string')
   }
   if (typeof created_at !== 'string' || Number.isNaN(Date.parse(created_at))) {
     throw new InvalidResponseError(path, 'operation.created_at must be a date-time string')
   }
-  return { id, operand_a, operator: operator as Operator, operand_b, result, created_at }
+  return { id, expression, result, created_at }
 }
 
 /** Checks `{"operation": Operation}` (POST 201). */
@@ -193,14 +196,13 @@ export async function listOperations(
   return parseOperationsPage(body)
 }
 
-/** Computes and stores an operation; the result comes from the backend. */
+/** Computes and stores an expression; the result comes from the backend. */
 export async function createOperation(
   input: OperationInput,
   options: RequestOptions = {},
 ): Promise<Operation> {
-  // Only the contract fields; operands stay strings (no float rounding on the way).
-  const { operand_a, operator, operand_b } = input
-  const body: OperationInput = { operand_a, operator, operand_b }
+  // Only the contract field; numbers stay text (no float rounding on the way).
+  const body: OperationInput = { expression: input.expression }
   return parseOperationResponse(await sendWithCsrf('POST', OPERATIONS_PATH, body, options))
 }
 
@@ -210,7 +212,7 @@ export async function deleteOperation(id: number, options: RequestOptions = {}):
 }
 
 /**
- * Validation messages from a DRF 400 body (`{"operand_b": ["Cannot divide by zero."]}`,
+ * Validation messages from a DRF 400 body (`{"expression": ["Cannot divide by zero."]}`,
  * `{"non_field_errors": [...]}`, `{"from": [...]}`), joined in body order. Empty when the
  * error is not a 400 with field messages.
  */

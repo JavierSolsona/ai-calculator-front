@@ -12,8 +12,8 @@ import {
 } from './mocks'
 
 const ROWS = [
-  operation({ id: 3, operand_a: '10', operator: '/', operand_b: '3', result: '3.3333333333' }),
-  operation({ id: 2, operand_a: '2', operator: '*', operand_b: '4', result: '8' }),
+  operation({ id: 3, expression: '10 / 3', result: '3.3333333333' }),
+  operation({ id: 2, expression: '2 * 4', result: '8' }),
 ]
 
 /** Mocks a list endpoint serving `rows()` and records each request's query. */
@@ -75,6 +75,23 @@ test.describe('history (mocked backend)', () => {
     await expect(rows.nth(1)).toContainText('3.3333333333')
     await expect(rows.nth(2)).toContainText('2 × 4')
     expect(errors).toEqual([])
+  })
+
+  test('shows multi-operation expressions in the table, Delete label and dialog', async ({
+    page,
+  }) => {
+    await mockList(page, () => [
+      operation({ id: 5, expression: '(7 + 5) * 2 - 4 / 2', result: '22' }),
+      operation({ id: 4, expression: '-3 + 2', result: '-1' }),
+    ])
+    await page.goto('/history')
+
+    const rows = table(page).getByRole('row')
+    await expect(rows.nth(1)).toContainText('(7 + 5) × 2 − 4 ÷ 2')
+    await expect(rows.nth(2)).toContainText('-3 + 2')
+    await page.getByRole('button', { name: 'Delete (7 + 5) × 2 − 4 ÷ 2 = 22' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete operation?' })
+    await expect(dialog).toContainText('(7 + 5) × 2 − 4 ÷ 2 = 22')
   })
 
   test('next page and rows per page send page and page_size', async ({ page }) => {
