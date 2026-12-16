@@ -20,6 +20,7 @@
 }
 .calc__expression {
   min-height: 1.5rem;
+  max-width: 100%;
   opacity: 0.75;
 }
 .calc__value {
@@ -31,14 +32,18 @@
   margin: 0.5rem 0 0;
   color: var(--error);
 }
+/* A tip, not an error: normal text color. Empty (no height) when there is no hint. */
+.calc__hint {
+  margin: 0;
+}
+.calc__hint:not(:empty) {
+  margin-top: 0.5rem;
+}
 .calc__keys {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
   margin-top: 0.75rem;
-}
-.calc__key--clear {
-  grid-column: span 3;
 }
 .calc__key--wide {
   grid-column: span 2;

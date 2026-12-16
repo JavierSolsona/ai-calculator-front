@@ -153,29 +153,26 @@ describe('listOperations', () => {
 })
 
 describe('createOperation / deleteOperation', () => {
-  it('POSTs the operands as strings with a fresh CSRF token', async () => {
-    const stored = operation({ id: 9, operand_a: '12', operator: '*', result: '36' })
+  it('POSTs only the expression with a fresh CSRF token', async () => {
+    const stored = operation({ id: 9, expression: '(7 + 5) * 2 - 4 / 2', result: '22' })
     const fetchFn = stubRoutes({ [OPERATIONS]: () => jsonResponse({ operation: stored }, 201) })
 
-    await expect(
-      createOperation({ operand_a: '12', operator: '*', operand_b: '3' }),
-    ).resolves.toEqual(stored)
+    const input = { expression: '(7 + 5) * 2 - 4 / 2', extra: 'ignored' }
+    await expect(createOperation(input)).resolves.toEqual(stored)
 
     expect(pathsCalled(fetchFn)).toEqual(['/api/auth/csrf/', OPERATIONS])
     const [, init] = callsTo(fetchFn, OPERATIONS)[0]
     expect(init?.method).toBe('POST')
     expect(init?.credentials).toBe('include')
     expect(init?.headers).toMatchObject({ 'X-CSRFToken': CSRF_TOKEN })
-    expect(jsonBody(init)).toEqual({ operand_a: '12', operator: '*', operand_b: '3' })
+    expect(jsonBody(init)).toEqual({ expression: '(7 + 5) * 2 - 4 / 2' })
   })
 
   it('a 400 is an ApiError with the field messages', async () => {
     stubRoutes({
-      [OPERATIONS]: () => jsonResponse({ operand_b: ['Cannot divide by zero.'] }, 400),
+      [OPERATIONS]: () => jsonResponse({ expression: ['Cannot divide by zero.'] }, 400),
     })
-    const error = await createOperation({ operand_a: '8', operator: '/', operand_b: '0' }).catch(
-      (e: unknown) => e,
-    )
+    const error = await createOperation({ expression: '5 / (2 - 2)' }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ApiError)
     expect(validationMessages(error)).toEqual(['Cannot divide by zero.'])
   })
@@ -196,12 +193,25 @@ describe('createOperation / deleteOperation', () => {
   })
 })
 
+/** The Operation object before add-calculator-capabilities (no `expression`). */
+const LEGACY_OPERATION = {
+  id: 1,
+  operand_a: '10',
+  operator: '/',
+  operand_b: '3',
+  result: '3.3333333333',
+  created_at: '2026-12-14T10:15:30Z',
+}
+
 describe('validators', () => {
   it.each([
     ['not an object', null],
     ['no operation', {}],
     ['string id', { operation: { ...operation(), id: '1' } }],
-    ['unknown operator', { operation: { ...operation(), operator: '%' } }],
+    ['missing expression', { operation: { ...operation(), expression: undefined } }],
+    ['numeric expression', { operation: { ...operation(), expression: 5 } }],
+    ['empty expression', { operation: { ...operation(), expression: '' } }],
+    ['legacy object', { operation: LEGACY_OPERATION }],
     ['numeric result', { operation: { ...operation(), result: 3 } }],
     ['bad date', { operation: { ...operation(), created_at: 'yesterday' } }],
   ])('parseOperationResponse rejects %s', (_label, body) => {
@@ -214,9 +224,15 @@ describe('validators', () => {
     ['string count', { ...pageBody([]), count: '0' }],
     ['negative page', { ...pageBody([]), page: -1 }],
     ['missing total_pages', { ...pageBody([]), total_pages: undefined }],
-    ['bad row', pageBody([{ ...operation(), operand_a: 10 } as never])],
+    ['bad row', pageBody([{ ...operation(), expression: 10 } as never])],
   ])('parseOperationsPage rejects %s', (_label, body) => {
     expect(() => parseOperationsPage(body)).toThrow(InvalidResponseError)
+  })
+
+  it('parses the Operation object and drops unknown fields', () => {
+    const op = operation({ expression: '(2 + 3) * 4', result: '20' })
+    expect(parseOperationResponse({ operation: { ...op, user: 1, operator: null } })).toEqual(op)
+    expect(parseOperationsPage(pageBody([op])).operations).toEqual([op])
   })
 
   it('validationMessages reads only DRF 400 field lists', () => {
@@ -225,13 +241,17 @@ describe('validators', () => {
       validationMessages(api(400, { from: ['Bad from.'], non_field_errors: ['Order.'] })),
     ).toEqual(['Bad from.', 'Order.'])
     expect(validationMessages(api(400, { detail: 'JSON parse error' }))).toEqual([])
-    expect(validationMessages(api(500, { operand_a: ['x'] }))).toEqual([])
+    expect(validationMessages(api(500, { expression: ['x'] }))).toEqual([])
     expect(validationMessages(new Error('boom'))).toEqual([])
   })
 
-  it('formats expressions with display symbols', () => {
-    expect(formatExpression({ operand_a: '10', operator: '/', operand_b: '3' })).toBe('10 ÷ 3')
-    expect(formatExpression({ operand_a: '2', operator: '*', operand_b: '3' })).toBe('2 × 3')
-    expect(formatExpression({ operand_a: '2', operator: '-', operand_b: '3' })).toBe('2 − 3')
+  it('formats binary operators with display symbols; a unary minus stays a hyphen', () => {
+    expect(formatExpression('10 / 3')).toBe('10 ÷ 3')
+    expect(formatExpression('2 * 3')).toBe('2 × 3')
+    expect(formatExpression('2 - 3 - 4')).toBe('2 − 3 − 4')
+    expect(formatExpression('(7 + 5) * 2 - 4 / 2')).toBe('(7 + 5) × 2 − 4 ÷ 2')
+    expect(formatExpression('-3 + 2')).toBe('-3 + 2')
+    expect(formatExpression('5 - -2')).toBe('5 − -2')
+    expect(formatExpression('2 * -3 / (-1 - -4)')).toBe('2 × -3 ÷ (-1 − -4)')
   })
 })

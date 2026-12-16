@@ -40,9 +40,7 @@ export function sessionResponse(user: User | null = USER_OK): Response {
 export function operation(overrides: Partial<Operation> = {}): Operation {
   return {
     id: 1,
-    operand_a: '10',
-    operator: '/',
-    operand_b: '3',
+    expression: '10 / 3',
     result: '3.3333333333',
     created_at: '2026-12-14T10:15:30.123456Z',
     ...overrides,

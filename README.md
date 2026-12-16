@@ -32,12 +32,20 @@ check the session again.
 
 Calculator (`src/pages/CalculatorPage.tsx`):
 
-- Enter a number, an operator, a second number and press `=`. The backend computes, stores
-  (`POST /api/operations/`) and returns the result, which is shown. Pressing an operator after
-  a result uses that result as the first number; a digit starts a new operation.
-- Input is limited to the backend's 15 integer digits and 10 decimals. `=` with a missing number
-  or operator sends nothing. All keys are disabled and the display shows "Calculating…" while
-  the request runs.
+- Build an expression of **2 to 5 numbers** with `+ − × ÷` and parentheses, e.g.
+  `(7 + 5) × 2 − 4 ÷ 2`, and press `=`. The backend computes it (usual precedence, left to
+  right, parentheses first), stores it (`POST /api/operations/` with `{"expression": "…"}`) and
+  returns the result, which is shown. Nothing is calculated in the browser. Pressing an operator
+  after a result uses that result as the first number (a negative one keeps its minus, `-3 + 2`);
+  a digit or `(` starts a new expression.
+- Input that can never be valid is blocked while typing: implicit multiplication (`2(3)`,
+  `(2)3`), empty parentheses, `)` without an open `(` or after an operator, an operator at the
+  start or after `(`. An operator right after another replaces it. Each number is limited to the
+  backend's 15 integer digits and 10 decimals.
+- Hints (not errors) under the display: the operator that would start a 6th number shows
+  "Up to 5 numbers."; `=` with unclosed parentheses sends nothing and shows "Close all
+  parentheses." (they are not closed automatically). Other incomplete input sends nothing. All
+  keys are disabled and the display shows "Calculating…" while the request runs.
 - A failed operation is not stored. The reason (e.g. "Cannot divide by zero.") appears inline
   and in the pop-up. When the server does not answer, the message says the operation was not
   saved and the pop-up offers **Retry**, which sends the same operation again.

@@ -43,11 +43,20 @@ async function expectInViewport(page: Page, locator: Locator, what: string) {
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
 }
 
-// A long number, to check that the table scrolls inside its own box instead of the page.
+/** The box fits the viewport's width (it may be taller than the screen). */
+async function expectWithinWidth(page: Page, locator: Locator, what: string) {
+  const viewport = present(page.viewportSize(), 'viewport size')
+  const box = present(await locator.boundingBox(), what)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+}
+
+// Long numbers in a 5-number expression, to check that it wraps instead of scrolling the page.
 const LONG = '123456789012345.0123456789'
+const LONG_EXPRESSION = `(${LONG} + ${LONG}) * ${LONG} - ${LONG} / ${LONG}`
 const ROWS = [
-  operation({ id: 3, operand_a: LONG, operator: '*', operand_b: LONG, result: LONG }),
-  operation({ id: 2, operand_a: '2', operator: '*', operand_b: '4', result: '8' }),
+  operation({ id: 3, expression: LONG_EXPRESSION, result: LONG }),
+  operation({ id: 2, expression: '2 * 4', result: '8' }),
 ]
 
 test.describe('mobile layout: logged-in pages', () => {
@@ -90,10 +99,44 @@ test.describe('mobile layout: logged-in pages', () => {
     await expectNoHorizontalOverflow(page)
   })
 
+  test('a long 5-number expression wraps inside the calculator display', async ({ page }) => {
+    test.setTimeout(60_000) // about 140 key taps
+    await mockLoggedIn(page, {
+      create: (route) => json(route, 201, { operation: operation(ROWS[0]) }),
+    })
+    await page.goto('/calculator')
+    const key = (name: string) => page.getByRole('button', { name, exact: true }).tap()
+    const typeNumber = async () => {
+      for (const char of LONG) await key(char === '.' ? 'Decimal point' : char)
+    }
+    await key('Open parenthesis')
+    for (const op of ['Add', 'Multiply', 'Subtract', 'Divide']) {
+      await typeNumber()
+      if (op === 'Multiply') await key('Close parenthesis')
+      await key(op)
+    }
+    await typeNumber()
+    const display = page.locator('output.calc__display')
+    await expect(display.locator('.calc__value')).toHaveText(LONG)
+    await expectWithinWidth(page, display.locator('.calc__expression'), 'expression line')
+    await expectNoHorizontalOverflow(page)
+
+    await key('Equals')
+    await expect(display.locator('.calc__expression')).toContainText('× 123456789012345')
+    await expectWithinWidth(page, display.locator('.calc__expression'), 'expression line')
+    await expectWithinWidth(page, display, 'display box')
+    await expectNoHorizontalOverflow(page)
+  })
+
   test('the History table and filters fit; the table scrolls in its own box', async ({ page }) => {
     await mockLoggedIn(page, { list: (route) => json(route, 200, pageBody(ROWS)) })
     await page.goto('/history')
     await expect(page.getByRole('table', { name: 'Operations' })).toBeVisible()
+    // The long expression (about 1000px on one line) wraps inside its cell.
+    const cell = page.getByRole('cell', { name: /^\(123456789012345/ })
+    await expect(cell).toContainText('× 123456789012345.0123456789 −')
+    const viewport = present(page.viewportSize(), 'viewport size')
+    expect(present(await cell.boundingBox(), 'expression cell').width).toBeLessThan(viewport.width)
 
     await expectTappable(page, page.locator('form[aria-label="Filter by date"] button'))
     await page.getByRole('checkbox', { name: 'Date range' }).check()

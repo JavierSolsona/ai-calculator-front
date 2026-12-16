@@ -44,7 +44,7 @@ export default function DeleteOperationDialog({
       <DialogTitle id="delete-title">Delete operation?</DialogTitle>
       <DialogContent>
         <DialogContentText id="delete-description">
-          {operation && `${formatExpression(operation)} = ${operation.result}`}
+          {operation && `${formatExpression(operation.expression)} = ${operation.result}`}
         </DialogContentText>
         {error && (
           <p className="history__dialog-error" role="alert">
