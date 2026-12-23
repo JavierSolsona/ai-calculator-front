@@ -1,6 +1,9 @@
 # ai-calculator-front
 
-React 19 + TypeScript + Vite frontend for the AI Calculator. Backend: `ai-calculator-back` (Django).
+React 19 + TypeScript + Vite frontend for the AI Calculator. Backend: [`ai-calculator-back`](https://github.com/JavierSolsona/ai-calculator-back) (Django).
+
+This project was built by the [AI Engineering Team](https://github.com/JavierSolsona/ai-engineering-team-calculator), a set
+of Claude Code agents that implement features across this repository and the backend.
 
 ## Pages
 
